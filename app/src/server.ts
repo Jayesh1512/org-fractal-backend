@@ -3,6 +3,7 @@
  */
 import cors from "@fastify/cors";
 import Fastify from "fastify";
+import { AccessChain } from "./access.js";
 import { loadConfig } from "./config.js";
 import { loadRegistry } from "./modules.js";
 import { registerMcp } from "./mcp.js";
@@ -13,6 +14,7 @@ const config = loadConfig();
 const registry = await loadRegistry();
 const chain = new ReadChain(registry, config.ledgerPath);
 const writes = new WriteChain(registry, config.ledgerPath);
+const access = new AccessChain(registry, config.ledgerPath);
 
 const app = Fastify({
   logger: true,
@@ -91,6 +93,20 @@ app.post("/api/kpis", async (request, reply) => {
     return reply.code(httpStatus(result)).send(errorBody(result));
   }
   return result.output;
+});
+
+// Admin-only, per the mock-seed contract: verify → access-check (admin) →
+// mock-seed op `seed`. The module re-verifies the token inside. Both of its
+// ok outcomes are 200; ALREADY_SEEDED is the idempotent answer, not an error.
+app.post("/api/seed", async (request, reply) => {
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const result = await access.seed(body);
+  if (result.kind === "http-error") {
+    return reply.code(result.status).send({
+      error: { code: result.code, message: result.message },
+    });
+  }
+  return result.value;
 });
 
 app.post("/api/tasks", async (request, reply) => {

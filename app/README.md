@@ -36,6 +36,7 @@ npm run dev     # tsx src/server.ts
 | `PATCH /api/tasks/:id` | Body `{ status?, progress?, caller_token }`. Runs `agent-auth` `verify`, then `task-mutate` `update_status` (a body with `status`; `progress_effective` is 100 for `done`) or `update_progress` (a body with `progress`). One op per call; `status` wins when both are present. |
 | `GET /api/activity` | `ledger-query` (limit 20000) → `activity-feed`, with the `limit` query param forwarded when present (default 20; the module clamps out-of-range values and caps at 200). Returns `{ items }`, newest first. An empty ledger is an empty feed, still 200. |
 | `POST /api/kpis` | Body `{ kpis, member_id?, team_id? }`. `ledger-query` (limit 20000) → `kpi-eval`, with `today` = server's current date at call time. The KPI definitions pass through from the caller — each is `{ kpi_id, name, metric, target, window_days }` with `metric` one of `tasks_done_in_window`, `daily_completion_ratio`, `blocked_ratio`, `avg_progress`; exactly one of `member_id`/`team_id` scopes the eval. There is no `kpi_def` storage in the ledger yet. Returns `{ results }`. A module `BAD_INPUT` (unknown metric, missing scope, malformed definitions) is HTTP `400` with the module's error. |
+| `POST /api/seed` | Body `{ caller_token }`. Admin-only. Runs `agent-auth` `verify`, then `access-check` (action `admin`), then `mock-seed` op `seed` pointed at `LEDGER_PATH`. Returns the module's output: `{ seeded: true, teams, members, tasks, events }` on a fresh ledger, `{ seeded: false, reason: "ALREADY_SEEDED" }` on a seeded one — both `200`, the second is the idempotent answer, not an error. |
 | `POST /mcp` | The MCP server, JSON-RPC 2.0 over Streamable HTTP. See "The MCP server" below. |
 
 The runtime opens the door; the module decides again inside. That is the
@@ -62,6 +63,27 @@ Both paths map handled errors by the module's error code:
 | any other handled error or a crash | `500` |
 
 CORS is allowed for `http://localhost:5173` only.
+
+### The seed endpoint
+
+`POST /api/seed` is the one-time door to the `mock-seed` module, which fills
+the ledger with the demo org (3 teams, 13 members, 53 tasks at mockData's
+statuses) and stamps a `seed.marker`. Admin-only, with the same three steps
+as every MCP tool call, in order:
+
+1. `verify` — `agent-auth` resolves `caller_token` against the ledger.
+   Missing or malformed `caller_token` is `401` before any module runs; a
+   token that does not verify is `401`.
+2. `gate` — the `access-check` module (pure) refuses any role but `admin`
+   with `403`.
+3. the work — `mock-seed` op `seed` with `LEDGER_PATH` in the envelope's
+   `context.env` allowlist. The module re-verifies the token inside; that is
+   the second lock, not duplication.
+
+Both of the module's ok outcomes come back as `200`. `ALREADY_SEEDED` is the
+idempotent answer for an already-seeded ledger, not an error. To re-seed,
+point `LEDGER_PATH` at a fresh file (the module deletes nothing; see the
+module's README). Each gate decision is one JSON Line on stderr, ids only.
 
 ## The MCP server
 
@@ -167,6 +189,8 @@ surfaced as `500` with that code.
 npm run test:runner   # kill-path (504) and crash (500) against fixture modules in test/fixtures
 npm run test:mcp      # MCP over HTTP: initialize, tools/list, all four tools,
                       # the gate refusals, minted tokens via agent-auth
+npm run test:http     # the seed endpoint: 401/403 refusals, the admin happy
+                      # path, ALREADY_SEEDED; the anonymous read baseline
 npm run smoke         # end-to-end: temp ledger, agent-auth via python3, runtime up,
                       # POST + PATCH through task-mutate, /api/* asserted
 ```

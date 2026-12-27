@@ -22,6 +22,7 @@ const MODULE_DIRS = {
   activityFeed: "activity-feed-module",
   kpiEval: "kpi-eval-module",
   taskMutate: "task-mutate-module",
+  mockSeed: "mock-seed-module",
 } as const;
 
 export { REPO_ROOT };
@@ -50,12 +51,13 @@ export interface ModuleRegistry {
   taskMutate: ModuleSpec;
   activityFeed: ModuleSpec;
   kpiEval: ModuleSpec;
+  mockSeed: ModuleSpec;
   /** Present only when the stats module dir has a valid manifest. */
   stats: ModuleSpec | null;
 }
 
 export async function loadRegistry(): Promise<ModuleRegistry> {
-  const [accessCheck, agentAuth, ledgerQuery, orgProject, stats, activityFeed, kpiEval, taskMutate] =
+  const [accessCheck, agentAuth, ledgerQuery, orgProject, stats, activityFeed, kpiEval, taskMutate, mockSeed] =
     await Promise.all([
       loadModule(MODULE_DIRS.accessCheck),
       loadModule(MODULE_DIRS.agentAuth),
@@ -65,6 +67,7 @@ export async function loadRegistry(): Promise<ModuleRegistry> {
       loadModule(MODULE_DIRS.activityFeed),
       loadModule(MODULE_DIRS.kpiEval),
       loadModule(MODULE_DIRS.taskMutate),
+      loadModule(MODULE_DIRS.mockSeed),
     ]);
 
   for (const [name, spec] of [
@@ -75,6 +78,7 @@ export async function loadRegistry(): Promise<ModuleRegistry> {
     ["activity-feed", activityFeed],
     ["kpi-eval", kpiEval],
     ["task-mutate", taskMutate],
+    ["mock-seed", mockSeed],
   ] as const) {
     if (spec === null) {
       throw new Error(`required module ${name} is missing or has no lego.json`);
@@ -89,6 +93,7 @@ export async function loadRegistry(): Promise<ModuleRegistry> {
     taskMutate: taskMutate as ModuleSpec,
     activityFeed: activityFeed as ModuleSpec,
     kpiEval: kpiEval as ModuleSpec,
+    mockSeed: mockSeed as ModuleSpec,
     stats,
   };
 }
