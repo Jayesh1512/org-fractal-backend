@@ -55,8 +55,14 @@ export class ReadChain {
   ) {}
 
   private env(): Record<string, string> {
-    // The allowlist: exactly one variable.
-    return { LEDGER_PATH: this.ledgerPath };
+    // The allowlist: where the ledger lives, and which backend backs it.
+    // LEDGER_BACKEND/LEDGER_SQLITE_PATH are optional; absent means the
+    // default JSONL store. Pass through only when set.
+    const env: Record<string, string> = { LEDGER_PATH: this.ledgerPath };
+    for (const key of ["LEDGER_BACKEND", "LEDGER_SQLITE_PATH"]) {
+      if (process.env[key] !== undefined) env[key] = process.env[key]!;
+    }
+    return env;
   }
 
   private run<T>(spec: ModuleSpec, input: Record<string, unknown>) {

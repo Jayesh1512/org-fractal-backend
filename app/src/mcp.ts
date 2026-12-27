@@ -196,7 +196,11 @@ export class McpChain {
 
   private env(): Record<string, string> {
     // The allowlist: exactly one variable, like every other chain.
-    return { LEDGER_PATH: this.ledgerPath };
+    const env: Record<string, string> = { LEDGER_PATH: this.ledgerPath };
+    for (const key of ["LEDGER_BACKEND", "LEDGER_SQLITE_PATH"]) {
+      if (process.env[key] !== undefined) env[key] = process.env[key]!;
+    }
+    return env;
   }
 
   private run<T>(
