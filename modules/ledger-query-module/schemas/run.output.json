@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "orgmap.ledger-query run output",
+  "type": "object",
+  "required": ["facts", "last_seq"],
+  "properties": {
+    "facts": {
+      "type": "array",
+      "items": { "type": "object" },
+      "description": "Ledger events in append order, oldest first, after the requested filters."
+    },
+    "last_seq": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Sequence number of the newest event in the ledger, 0 when the ledger is empty or missing. Use it as since_seq to read only new events next time."
+    }
+  },
+  "additionalProperties": false
+}
