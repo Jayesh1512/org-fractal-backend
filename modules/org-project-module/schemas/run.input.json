@@ -2,6 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "orgmap.org-project run input",
   "type": "object",
-  "properties": {},
+  "required": ["facts", "today"],
+  "properties": {
+    "facts": {
+      "description": "Ledger events in append order, oldest first, already read from the ledger by the caller. Each event is an object with a 'type' field. Types are checked in the service so malformed facts come back as BAD_INPUT with exit 1, per the module contract."
+    },
+    "today": {
+      "description": "The caller's date as 'YYYY-MM-DD'. Used to decide which task.status_changed events count for dailyDone. Passed in so the module never reads a clock and stays deterministic."
+    }
+  },
   "additionalProperties": false
 }

@@ -12,13 +12,15 @@ from __future__ import annotations
 import json as _json
 from typing import Any, Dict, List, Literal, TypedDict, Union
 
-class RunInput(TypedDict, total=False):
+class RunInput(TypedDict, total=True):
     """run input."""
-    pass
+    facts: Any
+    today: Any
 
 class RunOutput(TypedDict, total=True):
     """run output."""
-    ok: bool
+    name: str
+    teams: List[Dict[str, Any]]
 
 SCHEMAS: Dict[str, Dict[str, Any]] = _json.loads(r"""
 {
@@ -26,7 +28,18 @@ SCHEMAS: Dict[str, Dict[str, Any]] = _json.loads(r"""
         "input": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "additionalProperties": false,
-            "properties": {},
+            "properties": {
+                "facts": {
+                    "description": "Ledger events in append order, oldest first, already read from the ledger by the caller. Each event is an object with a 'type' field. Types are checked in the service so malformed facts come back as BAD_INPUT with exit 1, per the module contract."
+                },
+                "today": {
+                    "description": "The caller's date as 'YYYY-MM-DD'. Used to decide which task.status_changed events count for dailyDone. Passed in so the module never reads a clock and stays deterministic."
+                }
+            },
+            "required": [
+                "facts",
+                "today"
+            ],
             "title": "orgmap.org-project run input",
             "type": "object"
         },
@@ -34,12 +47,180 @@ SCHEMAS: Dict[str, Dict[str, Any]] = _json.loads(r"""
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "additionalProperties": false,
             "properties": {
-                "ok": {
-                    "type": "boolean"
+                "name": {
+                    "description": "Name of the org. Fixed: 'org-fractal'.",
+                    "type": "string"
+                },
+                "teams": {
+                    "description": "Teams in first-registered order.",
+                    "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                            "color": {
+                                "description": "Hex color derived deterministically from the team id.",
+                                "type": "string"
+                            },
+                            "id": {
+                                "description": "Team id from team.registered.",
+                                "type": "string"
+                            },
+                            "lead": {
+                                "description": "Member id of the first member with role 'lead', else the first member, else ''.",
+                                "type": "string"
+                            },
+                            "members": {
+                                "description": "Members in first-added order.",
+                                "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "currentFocus": {
+                                            "description": "Title of the first in-progress task, else the first unfinished task, else ''.",
+                                            "type": "string"
+                                        },
+                                        "dailyDone": {
+                                            "description": "Number of tasks marked done today, today being the input 'today' date.",
+                                            "minimum": 0,
+                                            "type": "integer"
+                                        },
+                                        "dailyGoal": {
+                                            "description": "Number of tasks assigned to the member.",
+                                            "minimum": 0,
+                                            "type": "integer"
+                                        },
+                                        "handle": {
+                                            "description": "Derived: '@' plus the lowercased name without spaces.",
+                                            "type": "string"
+                                        },
+                                        "id": {
+                                            "description": "Member id from member.added.",
+                                            "type": "string"
+                                        },
+                                        "name": {
+                                            "description": "Display name from member.added.",
+                                            "type": "string"
+                                        },
+                                        "role": {
+                                            "description": "Role from member.added.",
+                                            "type": "string"
+                                        },
+                                        "status": {
+                                            "description": "'busy' when the member has an in-progress task, else 'active'.",
+                                            "enum": [
+                                                "active",
+                                                "busy",
+                                                "idle",
+                                                "offline"
+                                            ]
+                                        },
+                                        "tasks": {
+                                            "description": "Tasks in first-assigned order.",
+                                            "items": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                    "due": {
+                                                        "description": "Short label from task.assigned, empty when the event had none.",
+                                                        "type": "string"
+                                                    },
+                                                    "id": {
+                                                        "description": "Task id from task.assigned.",
+                                                        "type": "string"
+                                                    },
+                                                    "owner": {
+                                                        "description": "Member id the task is assigned to.",
+                                                        "type": "string"
+                                                    },
+                                                    "priority": {
+                                                        "description": "From task.assigned.",
+                                                        "enum": [
+                                                            "low",
+                                                            "medium",
+                                                            "high",
+                                                            "critical"
+                                                        ]
+                                                    },
+                                                    "progress": {
+                                                        "description": "Latest task.progress_changed value, clamped to 0..100. A done task without a later change shows 100.",
+                                                        "maximum": 100,
+                                                        "minimum": 0,
+                                                        "type": "integer"
+                                                    },
+                                                    "status": {
+                                                        "description": "Latest task.status_changed value.",
+                                                        "enum": [
+                                                            "todo",
+                                                            "in-progress",
+                                                            "review",
+                                                            "done",
+                                                            "blocked"
+                                                        ]
+                                                    },
+                                                    "title": {
+                                                        "description": "Title from task.assigned.",
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "id",
+                                                    "title",
+                                                    "progress",
+                                                    "status",
+                                                    "priority",
+                                                    "due",
+                                                    "owner"
+                                                ],
+                                                "type": "object"
+                                            },
+                                            "type": "array"
+                                        },
+                                        "type": {
+                                            "description": "From member.added member_type.",
+                                            "enum": [
+                                                "person",
+                                                "agent"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "id",
+                                        "type",
+                                        "name",
+                                        "handle",
+                                        "role",
+                                        "status",
+                                        "currentFocus",
+                                        "dailyGoal",
+                                        "dailyDone",
+                                        "tasks"
+                                    ],
+                                    "type": "object"
+                                },
+                                "type": "array"
+                            },
+                            "name": {
+                                "description": "Team name from team.registered.",
+                                "type": "string"
+                            },
+                            "tagline": {
+                                "description": "One-line description, empty when the event had none.",
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "name",
+                            "tagline",
+                            "color",
+                            "lead",
+                            "members"
+                        ],
+                        "type": "object"
+                    },
+                    "type": "array"
                 }
             },
             "required": [
-                "ok"
+                "name",
+                "teams"
             ],
             "title": "orgmap.org-project run output",
             "type": "object"

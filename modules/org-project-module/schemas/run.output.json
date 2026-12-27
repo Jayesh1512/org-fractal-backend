@@ -2,9 +2,66 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "orgmap.org-project run output",
   "type": "object",
-  "required": ["ok"],
+  "required": ["name", "teams"],
   "properties": {
-    "ok": { "type": "boolean" }
+    "name": {
+      "type": "string",
+      "description": "Name of the org. Fixed: 'org-fractal'."
+    },
+    "teams": {
+      "type": "array",
+      "description": "Teams in first-registered order.",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "tagline", "color", "lead", "members"],
+        "properties": {
+          "id": { "type": "string", "description": "Team id from team.registered." },
+          "name": { "type": "string", "description": "Team name from team.registered." },
+          "tagline": { "type": "string", "description": "One-line description, empty when the event had none." },
+          "color": { "type": "string", "description": "Hex color derived deterministically from the team id." },
+          "lead": { "type": "string", "description": "Member id of the first member with role 'lead', else the first member, else ''." },
+          "members": {
+            "type": "array",
+            "description": "Members in first-added order.",
+            "items": {
+              "type": "object",
+              "required": ["id", "type", "name", "handle", "role", "status", "currentFocus", "dailyGoal", "dailyDone", "tasks"],
+              "properties": {
+                "id": { "type": "string", "description": "Member id from member.added." },
+                "type": { "enum": ["person", "agent"], "description": "From member.added member_type." },
+                "name": { "type": "string", "description": "Display name from member.added." },
+                "handle": { "type": "string", "description": "Derived: '@' plus the lowercased name without spaces." },
+                "role": { "type": "string", "description": "Role from member.added." },
+                "status": { "enum": ["active", "busy", "idle", "offline"], "description": "'busy' when the member has an in-progress task, else 'active'." },
+                "currentFocus": { "type": "string", "description": "Title of the first in-progress task, else the first unfinished task, else ''." },
+                "dailyGoal": { "type": "integer", "minimum": 0, "description": "Number of tasks assigned to the member." },
+                "dailyDone": { "type": "integer", "minimum": 0, "description": "Number of tasks marked done today, today being the input 'today' date." },
+                "tasks": {
+                  "type": "array",
+                  "description": "Tasks in first-assigned order.",
+                  "items": {
+                    "type": "object",
+                    "required": ["id", "title", "progress", "status", "priority", "due", "owner"],
+                    "properties": {
+                      "id": { "type": "string", "description": "Task id from task.assigned." },
+                      "title": { "type": "string", "description": "Title from task.assigned." },
+                      "progress": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Latest task.progress_changed value, clamped to 0..100. A done task without a later change shows 100." },
+                      "status": { "enum": ["todo", "in-progress", "review", "done", "blocked"], "description": "Latest task.status_changed value." },
+                      "priority": { "enum": ["low", "medium", "high", "critical"], "description": "From task.assigned." },
+                      "due": { "type": "string", "description": "Short label from task.assigned, empty when the event had none." },
+                      "owner": { "type": "string", "description": "Member id the task is assigned to." }
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    }
   },
   "additionalProperties": false
 }

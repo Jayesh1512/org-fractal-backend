@@ -5,15 +5,22 @@
   "contract": "1.0",
   "title": "Org Projector",
   "description": "Projects append-only ledger facts into the Org tree the frontend map renders.",
-  "kind": "other",
+  "kind": "aggregator",
   "command": ["python3", "src/main.py"],
   "ops": {
     "run": {
       "inputSchema": "./schemas/run.input.json",
       "outputSchema": "./schemas/run.output.json",
-      "description": "Projects append-only ledger facts into the Org tree the frontend map renders.",
-      "idempotent": false,
-      "exampleInput": {}
+      "description": "Fold an array of ledger facts into the Org tree. Pure: touches no store, reads no clock.",
+      "idempotent": true,
+      "exampleInput": {
+        "today": "2026-12-27",
+        "facts": [
+          { "ts": "2026-12-27T08:00:00.000Z", "type": "team.registered", "team_id": "team_demo", "name": "Platform", "tagline": "Builds the runtime" },
+          { "ts": "2026-12-27T08:05:00.000Z", "type": "member.added", "member_id": "mem_ada", "team_id": "team_demo", "name": "Ada", "member_type": "person", "role": "lead" },
+          { "ts": "2026-12-27T08:10:00.000Z", "type": "task.assigned", "task_id": "task_1", "member_id": "mem_ada", "title": "Draft the plan", "priority": "high" }
+        ]
+      }
     }
   },
   "kindConsumes": [],
@@ -28,6 +35,6 @@
     "maxInputBytes": 1048576,
     "maxOutputBytes": 16777216
   },
-  "author": "",
+  "author": "jayesh",
   "license": "MIT"
 }
