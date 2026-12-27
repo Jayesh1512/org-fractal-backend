@@ -1,0 +1,73 @@
+/**
+ * Which modules the runtime composes, and where they live.
+ *
+ * The runtime never imports module code. It reads each module's manifest and
+ * spawns `command` from it, relative to the module's own directory.
+ */
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import type { ModuleManifest, ModuleSpec } from "./runner.js";
+
+const APP_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url))); // app/
+const REPO_ROOT = path.dirname(APP_DIR);
+
+/** Directory names under modules/, in read-chain order. */
+const MODULE_DIRS = {
+  agentAuth: "agent-auth-lego-module",
+  ledgerQuery: "ledger-query-module",
+  orgProject: "org-project-module",
+  stats: "stats-module",
+} as const;
+
+export { REPO_ROOT };
+
+async function loadModule(dirName: string): Promise<ModuleSpec | null> {
+  const dir = path.join(REPO_ROOT, "modules", dirName);
+  try {
+    const raw = await readFile(path.join(dir, "lego.json"), "utf8");
+    const manifest = JSON.parse(raw) as ModuleManifest;
+    if (manifest.id === undefined || !Array.isArray(manifest.command)) {
+      throw new Error("manifest has no id or command");
+    }
+    return { manifest, dir };
+  } catch (err) {
+    // A module still being built by another agent must not stop the runtime.
+    // Callers decide what a missing module means for their endpoint.
+    return null;
+  }
+}
+
+export interface ModuleRegistry {
+  agentAuth: ModuleSpec;
+  ledgerQuery: ModuleSpec;
+  orgProject: ModuleSpec;
+  /** Present only when the stats module dir has a valid manifest. */
+  stats: ModuleSpec | null;
+}
+
+export async function loadRegistry(): Promise<ModuleRegistry> {
+  const [agentAuth, ledgerQuery, orgProject, stats] = await Promise.all([
+    loadModule(MODULE_DIRS.agentAuth),
+    loadModule(MODULE_DIRS.ledgerQuery),
+    loadModule(MODULE_DIRS.orgProject),
+    loadModule(MODULE_DIRS.stats),
+  ]);
+
+  for (const [name, spec] of [
+    ["agent-auth", agentAuth],
+    ["ledger-query", ledgerQuery],
+    ["org-project", orgProject],
+  ] as const) {
+    if (spec === null) {
+      throw new Error(`required module ${name} is missing or has no lego.json`);
+    }
+  }
+
+  return {
+    agentAuth: agentAuth as ModuleSpec,
+    ledgerQuery: ledgerQuery as ModuleSpec,
+    orgProject: orgProject as ModuleSpec,
+    stats,
+  };
+}
