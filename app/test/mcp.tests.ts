@@ -7,17 +7,28 @@
  * 2. Appends task fixtures directly to the ledger, the way any ledger
  *    writer would.
  * 3. Starts the runtime and speaks MCP over HTTP: initialize, tools/list,
- *    then all four tools, the allowed and the refused paths.
+ *    then all four read/write tools and the three messaging tools, the
+ *    allowed and the refused paths.
  *
- * Every tool call is verify (agent-auth) → gate (access-check) → the work;
- * these tests pin that order from the outside.
+ * The messaging tools run against a fixture agentintercom bus (node:http on
+ * a random loopback port, the pattern of modules/agent-send-module/tests/).
+ * The degradation paths (module absent, bus env absent) run in-process
+ * through fastify's inject(), against a registry with the module removed.
+ *
+ * Every tool call is verify (agent-auth) → gate (access-check / the
+ * messaging matrix) → the work; these tests pin that order from the outside.
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, open } from "node:fs/promises";
+import { mkdtemp, open, readFile } from "node:fs/promises";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { AddressInfo } from "node:net";
+import Fastify from "fastify";
+import { registerMcp } from "../src/mcp.js";
+import { loadRegistry } from "../src/modules.js";
 
 const REPO_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const AUTH_DIR = path.join(REPO_ROOT, "modules", "agent-auth-lego-module");
@@ -118,9 +129,73 @@ function callTool(
   return mcp({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }, token);
 }
 
-async function getOrg(): Promise<any> {
-  const res = await fetch(`http://127.0.0.1:${PORT}/api/org`);
-  return res.json();
+function getOrg(): Promise<any> {
+  return fetch(`http://127.0.0.1:${PORT}/api/org`).then((r) => r.json());
+}
+
+// -- the fixture agentintercom bus -------------------------------------------
+// Speaks the documented envelope: {ok: true, result} with 202 on
+// POST /v1/messages. Records every hit so the tests can assert what the
+// module put on the wire.
+
+const BUS_TOKEN = "bus-token-mcp-test";
+const RECEIPT = {
+  messageId: "msg_bus_1", state: "queued",
+  acceptedAt: "2026-01-01T00:00:00.000Z",
+};
+const IN_MESSAGE = {
+  id: "msg_in_1", scopeId: "scope_1",
+  from: "agt_sender", fromKind: "agent",
+  to: "agt_lead_1", toKind: "agent",
+  mode: "notify", body: "the sender says hello",
+  context: [], state: "reserved",
+  createdAt: "2026-01-01T00:00:00.000Z",
+};
+const RESERVATION = {
+  id: "res_1", expiresAt: "2026-01-01T00:01:00.000Z",
+  messages: [IN_MESSAGE],
+};
+
+interface BusHit { path: string; authorization?: string; body: unknown }
+const busRequests: BusHit[] = [];
+
+const busServer = http.createServer((req, res) => {
+  let raw = "";
+  req.setEncoding("utf8");
+  req.on("data", (chunk: string) => { raw += chunk; });
+  req.on("end", () => {
+    let body: unknown = null;
+    try { body = raw ? JSON.parse(raw) : null; } catch { body = null; }
+    busRequests.push({
+      path: req.url ?? "",
+      authorization: req.headers.authorization,
+      body,
+    });
+    const answer = (status: number, payload: unknown) => {
+      const bytes = Buffer.from(JSON.stringify(payload), "utf8");
+      res.writeHead(status, {
+        "content-type": "application/json",
+        "content-length": bytes.length,
+      });
+      res.end(bytes);
+    };
+    if (req.url === "/v1/messages") return answer(202, { ok: true, result: RECEIPT });
+    if (req.url === "/v1/inbox/reserve") return answer(200, { ok: true, result: RESERVATION });
+    if ((req.url ?? "").startsWith("/v1/inbox/") && (req.url ?? "").endsWith("/commit")) {
+      return answer(200, { ok: true, result: [{ ...IN_MESSAGE, state: "delivered" }] });
+    }
+    return answer(404, { ok: false, error: { code: "NOT_FOUND", message: `no route ${req.url}` } });
+  });
+});
+
+function busHits(pathPrefix: string): BusHit[] {
+  return busRequests.filter((hit) => hit.path.startsWith(pathPrefix));
+}
+
+function busClose(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    busServer.close((err) => (err === undefined ? resolve() : reject(err)));
+  });
 }
 
 async function main() {
@@ -137,15 +212,22 @@ async function main() {
   });
   console.log(`ledger: ${ledger}`);
 
+  const readLedger = async (): Promise<any[]> => {
+    const text = await readFile(ledger, "utf8");
+    return text.split("\n").filter((line) => line.trim() !== "").map((line) => JSON.parse(line));
+  };
+
   const team = await authCall("register_team", {
     caller_token: rootToken, name: "MCP Test Team", tagline: "Proves the MCP door",
   }, ledger);
   check("register_team ok", team.status === "ok");
   const teamId = team.output?.team_id as string;
 
-  async function addAgent(name: string, role: string): Promise<{ id: string; token: string }> {
+  async function addAgent(
+    name: string, role: string, team = teamId,
+  ): Promise<{ id: string; token: string }> {
     const member = await authCall("add_member", {
-      caller_token: rootToken, team_id: teamId, name, type: "agent", role,
+      caller_token: rootToken, team_id: team, name, type: "agent", role,
     }, ledger);
     check(`add_member ${name} (${role}) ok`, member.status === "ok");
     const id = member.output?.member_id as string;
@@ -161,6 +243,25 @@ async function main() {
   const lead = await addAgent("Mcp Lead", "lead");
   const monitor = await addAgent("Mcp Monitor", "monitor");
 
+  // A second team, for the cross-team messaging refusals.
+  const other = await authCall("register_team", {
+    caller_token: rootToken, name: "MCP Other Team", tagline: "Cross-team refusals",
+  }, ledger);
+  check("register_team (other) ok", other.status === "ok");
+  const outsider = await addAgent("Mcp Outsider", "worker", other.output?.team_id as string);
+
+  // Bus identities, appended the way deploy tooling writes them: a worker
+  // cannot run register_agent, so its identity arrives from outside.
+  for (const [memberId, agentId] of [
+    [bea.id, "agt_bea"],
+    [outsider.id, "agt_outsider"],
+  ] as const) {
+    await appendEvent(ledger, {
+      ts: "2026-01-01T00:00:00.000Z", type: "message.agent_registered",
+      member_id: memberId, agentintercom_agent_id: agentId,
+    });
+  }
+
   // -- 2. task fixtures, appended directly ----------------------------------
   for (const [id, owner, title] of [
     ["task_w1", worker.id, "Worker task one"],
@@ -174,10 +275,17 @@ async function main() {
     });
   }
 
-  // -- 3. start the runtime --------------------------------------------------
+  // -- 3. start the fixture bus and the runtime -------------------------------
+  await new Promise<void>((resolve) => busServer.listen(0, "127.0.0.1", resolve));
+  const busUrl = `http://127.0.0.1:${(busServer.address() as AddressInfo).port}`;
+  console.log(`fixture bus: ${busUrl}`);
+
   const runtime = spawn("npx", ["tsx", "src/server.ts"], {
     cwd: path.join(REPO_ROOT, "app"),
-    env: { ...process.env, PORT: String(PORT), LEDGER_PATH: ledger },
+    env: {
+      ...process.env, PORT: String(PORT), LEDGER_PATH: ledger,
+      AGENTINTERCOM_URL: busUrl, AGENTINTERCOM_TOKEN: BUS_TOKEN,
+    },
     stdio: ["ignore", "pipe", "pipe"],
   });
   runtime.stdout.setEncoding("utf8");
@@ -202,8 +310,14 @@ async function main() {
 
     // -- tools/list ----------------------------------------------------------
     const list = await mcp({ jsonrpc: "2.0", id: 2, method: "tools/list" }, rootToken);
-    const names: string[] = (list.body?.result?.tools ?? []).map((t: any) => t.name);
-    check("tools/list returns exactly the four tools", list.status === 200 && JSON.stringify(names.sort()) === JSON.stringify(["read_my_kpis", "read_my_tasks", "read_team_status", "report_outcome"]), JSON.stringify(names));
+    const tools: any[] = list.body?.result?.tools ?? [];
+    const names: string[] = tools.map((t) => t.name);
+    check("tools/list returns exactly the seven tools", list.status === 200 && JSON.stringify(names.sort()) === JSON.stringify([
+      "read_inbox", "read_my_kpis", "read_my_tasks", "read_team_status",
+      "register_agent", "report_outcome", "send_message",
+    ]), JSON.stringify(names));
+    const messaging = tools.filter((t) => ["send_message", "read_inbox", "register_agent"].includes(t.name));
+    check("the messaging tools note the agentintercom requirement", messaging.length === 3 && messaging.every((t) => typeof t.description === "string" && t.description.includes("agentintercom")), JSON.stringify(messaging.map((t) => t.description.slice(0, 40))));
 
     // -- read_my_tasks: only own tasks ----------------------------------------
     const mine = await callTool("read_my_tasks", {}, worker.token);
@@ -257,12 +371,101 @@ async function main() {
     check("malformed Authorization header is 401", badHeader.status === 401, `(status=${badHeader.status})`);
     const garbage = await callTool("read_my_tasks", {}, "garbage-token");
     check("garbage token is 401", garbage.status === 401, `(status=${garbage.status})`);
+
+    // -- messaging: register_agent, read_inbox, send_message ------------------
+    // Gate order: verify (the door) → the messaging matrix → the module,
+    // which re-verifies and re-checks the matrix inside.
+    const regAsWorker = await callTool("register_agent", { agentintercom_agent_id: "agt_worker" }, worker.token);
+    check("register_agent as worker is refused (403)", regAsWorker.status === 403, `(status=${regAsWorker.status})`);
+    check("register_agent as worker wrote nothing", !(await readLedger()).some((e) => e.type === "message.agent_registered" && e.member_id === worker.id));
+
+    const regAsLead = await callTool("register_agent", { agentintercom_agent_id: "agt_lead_1" }, lead.token);
+    check("register_agent as lead is ok", regAsLead.status === 200 && regAsLead.body?.result?.isError === false && regAsLead.body?.result?.structuredContent?.registered === true, JSON.stringify(regAsLead.body).slice(0, 300));
+    const registeredEvents = (await readLedger()).filter((e) => e.type === "message.agent_registered");
+    check("register_agent appended the mapping event", registeredEvents.some((e) => e.member_id === lead.id && e.agentintercom_agent_id === "agt_lead_1"), JSON.stringify(registeredEvents));
+
+    const inbox = await callTool("read_inbox", {}, lead.token);
+    const messages: any[] = inbox.body?.result?.structuredContent?.messages ?? [];
+    check("read_inbox after register_agent returns the message", inbox.status === 200 && inbox.body?.result?.isError === false && messages.length === 1 && messages[0]?.id === "msg_in_1", JSON.stringify(inbox.body).slice(0, 300));
+    check("read_inbox reserved on the bus with waitMs 0", busHits("/v1/inbox/reserve").length === 1 && JSON.stringify(busHits("/v1/inbox/reserve")[0]?.body) === JSON.stringify({ waitMs: 0 }), JSON.stringify(busHits("/v1/inbox/reserve")));
+    check("read_inbox committed the reservation", busHits("/v1/inbox/res_1/commit").length === 1);
+
+    const messageBody = "mcp-secret-handover-body";
+    const sent = await callTool("send_message", { to_member_id: bea.id, body: messageBody, subject: "handover" }, worker.token);
+    check("send_message same-team is 200 ok with the receipt", sent.status === 200 && sent.body?.result?.isError === false && sent.body?.result?.structuredContent?.message_id === "msg_bus_1" && sent.body?.result?.structuredContent?.delivered === true, JSON.stringify(sent.body).slice(0, 300));
+    const wire = busHits("/v1/messages");
+    check("send_message hit the bus once, bearer and documented shape", wire.length === 1 && wire[0]?.authorization === `Bearer ${BUS_TOKEN}` && JSON.stringify(wire[0]?.body) === JSON.stringify({ to: "agt_bea", body: messageBody }), JSON.stringify(wire));
+    const sentEvents = (await readLedger()).filter((e) => e.type === "message.sent");
+    check("send_message appended message.sent with ids and subject", sentEvents.some((e) => e.message_id === "msg_bus_1" && e.from_member_id === worker.id && e.to_member_id === bea.id && e.subject === "handover"), JSON.stringify(sentEvents));
+    check("the message body never reaches the ledger", !(await readFile(ledger, "utf8")).includes(messageBody));
+
+    const monSend = await callTool("send_message", { to_member_id: bea.id, body: "coordinate, not write" }, monitor.token);
+    check("send_message monitor to own team is ok", monSend.status === 200 && monSend.body?.result?.isError === false, `(status=${monSend.status})`);
+
+    const cross = await callTool("send_message", { to_member_id: outsider.id, body: "hello?" }, worker.token);
+    check("send_message cross-team worker is refused (403)", cross.status === 403, `(status=${cross.status})`);
+    check("the refused message never hit the bus", busHits("/v1/messages").length === 2, `${busHits("/v1/messages").length} hits`);
+
+    const unknown = await callTool("send_message", { to_member_id: "mem_nope", body: "anyone there?" }, worker.token);
+    check("send_message to an unknown member is 200 isError MEMBER_NOT_FOUND", unknown.status === 200 && unknown.body?.result?.isError === true && (unknown.body?.result?.content?.[0]?.text ?? "").startsWith("MEMBER_NOT_FOUND"), JSON.stringify(unknown.body).slice(0, 300));
+
+    // The bus goes down after the happy paths: the tool ran and failed, so
+    // the bus answer is data in a 200 tool error, not a protocol error.
+    await busClose();
+    const down = await callTool("send_message", { to_member_id: bea.id, body: "is anyone listening" }, worker.token);
+    check("send_message with the bus down is 200 isError BUS_UNAVAILABLE", down.status === 200 && down.body?.result?.isError === true && (down.body?.result?.content?.[0]?.text ?? "").includes("BUS_UNAVAILABLE"), JSON.stringify(down.body).slice(0, 300));
   } finally {
     runtime.kill("SIGTERM");
     await new Promise<void>((resolve) => {
       runtime.on("close", () => resolve());
       setTimeout(() => { runtime.kill("SIGKILL"); resolve(); }, 2000).unref();
     });
+  }
+
+  // -- degradation: module absent, bus env absent -----------------------------
+  // In-process fastify + inject, so the registry can be shaped directly and
+  // the two causes stay isolated from the spawned runtime above.
+  const registry = await loadRegistry();
+  check("the agent-send module is in the registry", registry.agentSend !== null);
+
+  const savedUrl = process.env.AGENTINTERCOM_URL;
+  const savedToken = process.env.AGENTINTERCOM_TOKEN;
+  process.env.AGENTINTERCOM_URL = busUrl;
+  process.env.AGENTINTERCOM_TOKEN = BUS_TOKEN;
+  try {
+    const noModuleApp = Fastify({ logger: false });
+    registerMcp(noModuleApp, { registry: { ...registry, agentSend: null }, ledgerPath: ledger });
+    await noModuleApp.ready();
+    const noModule = await noModuleApp.inject({
+      method: "POST", url: "/mcp",
+      headers: { authorization: `Bearer ${rootToken}` },
+      payload: {
+        jsonrpc: "2.0", id: 1, method: "tools/call",
+        params: { name: "send_message", arguments: { to_member_id: bea.id, body: "x" } },
+      },
+    });
+    const noModuleBody = noModule.json();
+    check("module absent: send_message is 200 isError MESSAGING_UNAVAILABLE", noModule.statusCode === 200 && noModuleBody?.result?.isError === true && (noModuleBody?.result?.content?.[0]?.text ?? "").startsWith("MESSAGING_UNAVAILABLE"), JSON.stringify(noModuleBody).slice(0, 300));
+    await noModuleApp.close();
+
+    delete process.env.AGENTINTERCOM_URL;
+    delete process.env.AGENTINTERCOM_TOKEN;
+    const noEnvApp = Fastify({ logger: false });
+    registerMcp(noEnvApp, { registry, ledgerPath: ledger });
+    await noEnvApp.ready();
+    const noEnv = await noEnvApp.inject({
+      method: "POST", url: "/mcp",
+      headers: { authorization: `Bearer ${rootToken}` },
+      payload: { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "read_inbox", arguments: {} } },
+    });
+    const noEnvBody = noEnv.json();
+    check("bus env absent: read_inbox is 200 isError MESSAGING_UNAVAILABLE", noEnv.statusCode === 200 && noEnvBody?.result?.isError === true && (noEnvBody?.result?.content?.[0]?.text ?? "").startsWith("MESSAGING_UNAVAILABLE"), JSON.stringify(noEnvBody).slice(0, 300));
+    await noEnvApp.close();
+  } finally {
+    if (savedUrl === undefined) delete process.env.AGENTINTERCOM_URL;
+    else process.env.AGENTINTERCOM_URL = savedUrl;
+    if (savedToken === undefined) delete process.env.AGENTINTERCOM_TOKEN;
+    else process.env.AGENTINTERCOM_TOKEN = savedToken;
   }
 
   if (process.exitCode === 1) {

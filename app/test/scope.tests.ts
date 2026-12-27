@@ -6,7 +6,10 @@
  * through the HTTP surface in test/http.tests.ts); these tests pin how the
  * verified identity shapes the payload.
  */
-import { scopeOrg, gateScope, type VerifiedIdentity } from "../src/scope.js";
+import {
+  scopeOrg, gateScope, messagingGate, agentRegistrationGate,
+  type VerifiedIdentity,
+} from "../src/scope.js";
 import type { Member, Org, Task } from "../src/types.js";
 
 function check(label: string, condition: boolean, detail = "") {
@@ -106,6 +109,38 @@ function main() {
   const allBare = ghostOrg.teams.every((t) => t.members.every((m) => m.tasks.length === 0));
   check("a worker absent from the projection sees only bare blocks", allBare, JSON.stringify(ghostOrg).slice(0, 120));
   check("a ghost worker still sees the team structure", ghostOrg.teams.length === 2);
+
+  // -- messagingGate: any role within its own team, lead/admin across --------
+  // The messaging matrix is NOT the task matrix: a monitor may message its
+  // own team, a worker may not message across teams.
+  check("messagingGate worker to own team is allowed",
+    messagingGate(worker, "team-a").allowed === true);
+  check("messagingGate monitor to own team is allowed",
+    messagingGate({ ...monitor, team_id: "team-a" }, "team-a").allowed === true);
+  check("messagingGate worker across teams is refused",
+    messagingGate(worker, "team-b").allowed === false);
+  check("messagingGate monitor across teams is refused",
+    messagingGate({ ...monitor, team_id: "team-a" }, "team-b").allowed === false);
+  check("messagingGate lead across teams is allowed",
+    messagingGate(lead, "team-b").allowed === true);
+  check("messagingGate admin across teams is allowed",
+    messagingGate(admin, "team-b").allowed === true);
+  check("messagingGate worker with no team is refused on a known other team",
+    messagingGate({ ...worker, team_id: null }, "team-b").allowed === false);
+  // An unknown recipient stays out of the gate's way: the module owns
+  // MEMBER_NOT_FOUND, so null defers instead of refusing.
+  check("messagingGate worker to an unknown recipient defers to the module",
+    messagingGate(worker, null).allowed === true);
+
+  // -- agentRegistrationGate: lead or admin only ------------------------------
+  check("agentRegistrationGate worker is refused",
+    agentRegistrationGate(worker).allowed === false);
+  check("agentRegistrationGate monitor is refused",
+    agentRegistrationGate(monitor).allowed === false);
+  check("agentRegistrationGate lead is allowed",
+    agentRegistrationGate(lead).allowed === true);
+  check("agentRegistrationGate admin is allowed",
+    agentRegistrationGate(admin).allowed === true);
 
   if (process.exitCode === 1) {
     console.error("scope tests FAILED");

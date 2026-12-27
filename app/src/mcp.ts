@@ -28,6 +28,7 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { ModuleRegistry } from "./modules.js";
 import { runModule, type ModuleError, type ModuleResult, type ModuleSpec } from "./runner.js";
+import { agentRegistrationGate, messagingGate, type VerifiedIdentity } from "./scope.js";
 import type { KpiEval, Member, Org } from "./types.js";
 
 /** The one MCP protocol version this server speaks. */
@@ -83,6 +84,12 @@ interface Identity {
   role: "worker" | "lead" | "monitor" | "admin";
 }
 
+/**
+ * The env vars the agent-send bus adapter needs. Both optional: without
+ * them the messaging tools degrade to MESSAGING_UNAVAILABLE.
+ */
+const BUS_ENV_VARS = ["AGENTINTERCOM_URL", "AGENTINTERCOM_TOKEN"] as const;
+
 interface JsonRpcRequest {
   jsonrpc?: string;
   id?: string | number | null;
@@ -102,7 +109,7 @@ type ToolOutcome =
   | { kind: "tool-error"; message: string }
   | { kind: "http-error"; status: number; code: number; message: string };
 
-/** The four tools, in the order docs/ARCHITECTURE.md lists them. */
+/** The tools: the four read/write ones, then the three messaging ones. */
 const TOOLS = [
   {
     name: "read_my_tasks",
@@ -145,6 +152,59 @@ const TOOLS = [
       "Read org status: teams, members, tasks. lead, monitor and admin may " +
       "read; a worker is refused.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "send_message",
+    description:
+      "Send an agent-to-agent message through the agentintercom bus: the " +
+      "body travels on the bus, the ledger records only that a message " +
+      "happened. Any role may message within its own team; cross-team " +
+      "messaging needs lead or admin. Requires a running agentintercom " +
+      "(AGENTINTERCOM_URL, AGENTINTERCOM_TOKEN); without one the tool " +
+      "answers MESSAGING_UNAVAILABLE.",
+    inputSchema: {
+      type: "object",
+      required: ["to_member_id", "body"],
+      properties: {
+        to_member_id: { type: "string", minLength: 1 },
+        body: { type: "string", minLength: 1 },
+        subject: { type: "string", minLength: 1 },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "read_inbox",
+    description:
+      "Read the caller's own agentintercom inbox: reserve and commit, one " +
+      "row per message. Requires a registered bus identity " +
+      "(register_agent) and a running agentintercom (AGENTINTERCOM_URL, " +
+      "AGENTINTERCOM_TOKEN); without one the tool answers " +
+      "MESSAGING_UNAVAILABLE.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        wait_ms: { type: "integer", minimum: 0, maximum: 25000 },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "register_agent",
+    description:
+      "Map the caller's member id to its agentintercom agent identity so " +
+      "send_message and read_inbox can resolve it. lead or admin only. " +
+      "Requires a running agentintercom (AGENTINTERCOM_URL, " +
+      "AGENTINTERCOM_TOKEN); without one the tool answers " +
+      "MESSAGING_UNAVAILABLE.",
+    inputSchema: {
+      type: "object",
+      required: ["agentintercom_agent_id"],
+      properties: {
+        agentintercom_agent_id: { type: "string", minLength: 1 },
+      },
+      additionalProperties: false,
+    },
   },
 ];
 
@@ -197,7 +257,7 @@ export class McpChain {
   private env(): Record<string, string> {
     // The allowlist: exactly one variable, like every other chain.
     const env: Record<string, string> = { LEDGER_PATH: this.ledgerPath };
-    for (const key of ["LEDGER_BACKEND", "LEDGER_SQLITE_PATH"]) {
+    for (const key of ["LEDGER_BACKEND", "LEDGER_SQLITE_PATH", ...BUS_ENV_VARS]) {
       if (process.env[key] !== undefined) env[key] = process.env[key]!;
     }
     return env;
@@ -294,7 +354,7 @@ export class McpChain {
     return null;
   }
 
-  // -- the four tools ------------------------------------------------------
+  // -- the four read/write tools ---------------------------------------------
 
   async readMyTasks(identity: Identity): Promise<ToolOutcome> {
     const gateResult = await this.gate("read_my_tasks", identity, "read", "own");
@@ -400,6 +460,161 @@ export class McpChain {
     }
     const org = await this.getOrg();
     return moduleOutcome(org);
+  }
+
+  // -- the three messaging tools ---------------------------------------------
+
+  /**
+   * The agent-send module spec, or null when messaging is unavailable:
+   * the module is not in the registry, or the bus env is not in the
+   * process. The bus is optional at runtime; the tools degrade cleanly.
+   */
+  private messagingSpec(): ModuleSpec | null {
+    if (this.registry.agentSend === null) return null;
+    for (const key of BUS_ENV_VARS) {
+      if (process.env[key] === undefined || process.env[key] === "") return null;
+    }
+    return this.registry.agentSend;
+  }
+
+  /** The clean degradation, as a tool error the caller can read. */
+  private unavailableOutcome(): ToolOutcome {
+    return {
+      kind: "tool-error",
+      message:
+        "MESSAGING_UNAVAILABLE: agent-to-agent messaging needs the " +
+        "agent-send module and a running agentintercom " +
+        "(AGENTINTERCOM_URL, AGENTINTERCOM_TOKEN)",
+    };
+  }
+
+  /** The recipient's team in the projection, or null when absent. */
+  private findMemberTeam(org: Org, memberId: string): string | null {
+    for (const team of org.teams) {
+      for (const member of team.members) {
+        if (member.id === memberId) return team.id;
+      }
+    }
+    return null;
+  }
+
+  async sendMessage(
+    token: string,
+    identity: Identity,
+    args: Record<string, unknown>,
+  ): Promise<ToolOutcome> {
+    const spec = this.messagingSpec();
+    if (spec === null) return this.unavailableOutcome();
+    if (typeof args.to_member_id !== "string" || args.to_member_id.length === 0) {
+      return {
+        kind: "http-error", status: 400, code: RPC.INVALID_PARAMS,
+        message: "send_message needs a to_member_id string",
+      };
+    }
+    if (typeof args.body !== "string" || args.body.length === 0) {
+      return {
+        kind: "http-error", status: 400, code: RPC.INVALID_PARAMS,
+        message: "send_message needs a body string",
+      };
+    }
+    if (args.subject !== undefined && typeof args.subject !== "string") {
+      return {
+        kind: "http-error", status: 400, code: RPC.INVALID_PARAMS,
+        message: "send_message subject must be a string",
+      };
+    }
+
+    // The gate is the messaging matrix, not the task matrix: any role
+    // within its own team, lead/admin across teams. The helper decides
+    // (src/scope.ts); the recipient's team comes from the projection, and
+    // an unknown recipient stays out of the gate's way — the module owns
+    // MEMBER_NOT_FOUND.
+    const org = await this.getOrg();
+    if (org.kind !== "ok") return moduleOutcome(org);
+    const targetTeamId = this.findMemberTeam(org.output, args.to_member_id);
+    const decision = messagingGate(identity, targetTeamId);
+    const sameTeam = targetTeamId !== null && targetTeamId === identity.team_id;
+    gateLog({
+      tool: "send_message", member_id: identity.member_id, role: identity.role,
+      action: "message", scope: sameTeam ? "team" : "all",
+      allowed: decision.allowed, ...(decision.allowed ? {} : { code: "FORBIDDEN" }),
+    });
+    if (!decision.allowed) {
+      return { kind: "http-error", status: 403, code: RPC.FORBIDDEN, message: decision.message };
+    }
+
+    const input: Record<string, unknown> = {
+      caller_token: token,
+      to_member_id: args.to_member_id,
+      body: args.body,
+    };
+    if (args.subject !== undefined) input.subject = args.subject;
+    // Second lock: the module re-verifies the token and re-checks the
+    // matrix. Its FORBIDDEN_ROLE maps to 403, MEMBER_NOT_FOUND and the
+    // BUS_* family to a 200 tool error (handledToOutcome).
+    return moduleOutcome(
+      await this.run<Record<string, unknown>>(spec, "send_message", input));
+  }
+
+  async readInbox(
+    token: string,
+    identity: Identity,
+    args: Record<string, unknown>,
+  ): Promise<ToolOutcome> {
+    const spec = this.messagingSpec();
+    if (spec === null) return this.unavailableOutcome();
+    let waitMs = 0;
+    if (args.wait_ms !== undefined) {
+      if (
+        typeof args.wait_ms !== "number" || !Number.isInteger(args.wait_ms) ||
+        args.wait_ms < 0 || args.wait_ms > 25000
+      ) {
+        return {
+          kind: "http-error", status: 400, code: RPC.INVALID_PARAMS,
+          message: "read_inbox wait_ms must be an integer from 0 to 25000",
+        };
+      }
+      waitMs = args.wait_ms;
+    }
+    // The caller's own inbox: no gate beyond verify. The module resolves
+    // the caller's bus identity and refuses with BUS_IDENTITY_MISSING when
+    // register_agent has not run for this member.
+    return moduleOutcome(await this.run<Record<string, unknown>>(spec, "read_inbox", {
+      caller_token: token,
+      wait_ms: waitMs,
+    }));
+  }
+
+  async registerAgent(
+    token: string,
+    identity: Identity,
+    args: Record<string, unknown>,
+  ): Promise<ToolOutcome> {
+    const spec = this.messagingSpec();
+    if (spec === null) return this.unavailableOutcome();
+    if (
+      typeof args.agentintercom_agent_id !== "string" ||
+      args.agentintercom_agent_id.length === 0
+    ) {
+      return {
+        kind: "http-error", status: 400, code: RPC.INVALID_PARAMS,
+        message: "register_agent needs an agentintercom_agent_id string",
+      };
+    }
+    const decision = agentRegistrationGate(identity);
+    gateLog({
+      tool: "register_agent", member_id: identity.member_id, role: identity.role,
+      action: "admin", scope: null, allowed: decision.allowed,
+      ...(decision.allowed ? {} : { code: "FORBIDDEN" }),
+    });
+    if (!decision.allowed) {
+      return { kind: "http-error", status: 403, code: RPC.FORBIDDEN, message: decision.message };
+    }
+    // Second lock: the module re-verifies and re-checks lead/admin.
+    return moduleOutcome(await this.run<Record<string, unknown>>(spec, "register_agent", {
+      caller_token: token,
+      agentintercom_agent_id: args.agentintercom_agent_id,
+    }));
   }
 }
 
@@ -527,6 +742,15 @@ export function registerMcp(
           break;
         case "read_team_status":
           outcome = await mcp.readTeamStatus(identity);
+          break;
+        case "send_message":
+          outcome = await mcp.sendMessage(token, identity, args);
+          break;
+        case "read_inbox":
+          outcome = await mcp.readInbox(token, identity, args);
+          break;
+        case "register_agent":
+          outcome = await mcp.registerAgent(token, identity, args);
           break;
         default:
           return reply.code(400).send(

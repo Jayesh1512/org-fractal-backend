@@ -23,6 +23,7 @@ const MODULE_DIRS = {
   kpiEval: "kpi-eval-module",
   taskMutate: "task-mutate-module",
   mockSeed: "mock-seed-module",
+  agentSend: "agent-send-module",
 } as const;
 
 export { REPO_ROOT };
@@ -52,12 +53,18 @@ export interface ModuleRegistry {
   activityFeed: ModuleSpec;
   kpiEval: ModuleSpec;
   mockSeed: ModuleSpec;
+  /**
+   * Present only when the module dir has a valid manifest. The bus is
+   * optional at runtime: the messaging MCP tools degrade to
+   * MESSAGING_UNAVAILABLE when it is absent.
+   */
+  agentSend: ModuleSpec | null;
   /** Present only when the stats module dir has a valid manifest. */
   stats: ModuleSpec | null;
 }
 
 export async function loadRegistry(): Promise<ModuleRegistry> {
-  const [accessCheck, agentAuth, ledgerQuery, orgProject, stats, activityFeed, kpiEval, taskMutate, mockSeed] =
+  const [accessCheck, agentAuth, ledgerQuery, orgProject, stats, activityFeed, kpiEval, taskMutate, mockSeed, agentSend] =
     await Promise.all([
       loadModule(MODULE_DIRS.accessCheck),
       loadModule(MODULE_DIRS.agentAuth),
@@ -68,6 +75,7 @@ export async function loadRegistry(): Promise<ModuleRegistry> {
       loadModule(MODULE_DIRS.kpiEval),
       loadModule(MODULE_DIRS.taskMutate),
       loadModule(MODULE_DIRS.mockSeed),
+      loadModule(MODULE_DIRS.agentSend),
     ]);
 
   for (const [name, spec] of [
@@ -94,6 +102,7 @@ export async function loadRegistry(): Promise<ModuleRegistry> {
     activityFeed: activityFeed as ModuleSpec,
     kpiEval: kpiEval as ModuleSpec,
     mockSeed: mockSeed as ModuleSpec,
+    agentSend,
     stats,
   };
 }
