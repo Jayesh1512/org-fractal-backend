@@ -5,6 +5,7 @@ import cors from "@fastify/cors";
 import Fastify from "fastify";
 import { loadConfig } from "./config.js";
 import { loadRegistry } from "./modules.js";
+import { registerMcp } from "./mcp.js";
 import { errorBody, httpStatus, ReadChain } from "./read-chain.js";
 import { WriteChain, writeHttpStatus } from "./write-chain.js";
 
@@ -22,6 +23,10 @@ const app = Fastify({
 await app.register(cors, {
   origin: "http://localhost:5173",
 });
+
+// The MCP door for agents, on the same server as the browser API.
+// Every tool call is verify (agent-auth) → gate (access-check) → the work.
+registerMcp(app, { registry, ledgerPath: config.ledgerPath });
 
 app.get("/api/health", async () => {
   // No module runs here.

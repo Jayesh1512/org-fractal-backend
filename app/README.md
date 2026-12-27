@@ -34,6 +34,7 @@ npm run dev     # tsx src/server.ts
 | `GET /api/stats` | Same chain, then `stats`. Returns the header totals. |
 | `POST /api/tasks` | Body `{ member_id, title, priority?, due?, caller_token }`. Runs `agent-auth` `verify`, then `task-mutate` `assign_task`. Returns `{ task_id }`. |
 | `PATCH /api/tasks/:id` | Body `{ status?, progress?, caller_token }`. Runs `agent-auth` `verify`, then `task-mutate` `update_status` (a body with `status`; `progress_effective` is 100 for `done`) or `update_progress` (a body with `progress`). One op per call; `status` wins when both are present. |
+| `POST /mcp` | The MCP server, JSON-RPC 2.0 over Streamable HTTP. See "The MCP server" below. |
 
 The runtime opens the door; the module decides again inside. That is the
 two-lock rule of docs/ARCHITECTURE.md, not duplication:
@@ -60,6 +61,60 @@ the module's error code:
 | any other handled error or a crash | `500` |
 
 CORS is allowed for `http://localhost:5173` only.
+
+## The MCP server
+
+`POST /mcp`, same Fastify server as the browser API. The door agents knock on
+(docs/ARCHITECTURE.md, "Agent communication", channel 1). Implemented in
+`src/mcp.ts` as a hand-rolled JSON-RPC 2.0 surface over Streamable HTTP —
+no MCP SDK, on purpose: the runtime needs three methods, and the repo pins
+every dependency exactly, so a dependency for three methods is not worth the
+supply-chain surface. Requests and responses are `application/json`. The
+server is stateless; an `Mcp-Session-Id` header a client sends is echoed
+back, nothing more.
+
+Bearer token in the `Authorization` header on every call. Missing or
+malformed is `401` before any module runs; a token that does not verify
+(unknown, rotated) is also `401`.
+
+Methods: `initialize`, `tools/list`, `tools/call`. A notification (no
+`id`) gets `202` with an empty body.
+
+Every tool call is the same three steps, in order:
+
+1. `verify` — `agent-auth` op `verify` resolves the token to
+   `{ member_id, team_id, role }` against the ledger.
+2. `gate` — the `access-check` module (pure) decides from the verified role.
+   Its denial is `FORBIDDEN`, mapped to HTTP `403` as JSON-RPC error
+   `-32002`. Verify failures map to `-32001`.
+3. the work — the read or write chain, spawned per call like every other
+   endpoint. The write modules re-verify the token inside; that is the
+   second lock, not duplication.
+
+Each gate decision is one JSON Line on stderr: ts, level, msg `gate
+decision`, tool, member_id, role, action, scope, allowed, and the error code
+when denied. Ids only — never tokens, never names.
+
+### Tools
+
+| Tool | Gate | Does |
+|---|---|---|
+| `read_my_tasks` | read `own` | `ledger-query` → `org-project`, filtered to the caller's member id. Returns `{ member_id, team_id, role, tasks }`. |
+| `read_my_kpis` | read `own` | Same chain. Returns `{ member_id, dailyGoal, dailyDone, tasks }` with statuses, computed from the org projection the same way `stats` computes them. The `kpi-eval` module will replace this computation when it lands. |
+| `report_outcome` | write `own` | `task-mutate` `update_status` (a body with `status`; `progress_effective` is 100 for `done`) or `update_progress` (a body with `progress`) on the given `task_id`. The module re-verifies and scopes the write: a worker cannot report on another member's task — that is `FORBIDDEN_ROLE`, HTTP `403`. |
+| `read_team_status` | read `team` for a lead, read `all` for monitor/admin | `ledger-query` → `org-project`; returns the full Org. A worker passes neither gate and is refused with `403`. |
+
+### MCP HTTP mapping
+
+| Condition | HTTP | JSON-RPC |
+|---|---|---|
+| missing/malformed `Authorization` header, or a token that fails `verify` | `401` | error `-32001` |
+| `access-check` `FORBIDDEN`, or a module `FORBIDDEN_ROLE` | `403` | error `-32002` |
+| `BAD_INPUT` / invalid tool arguments | `400` | error `-32602` |
+| unknown method or tool | `400` | error `-32601` / `-32602` |
+| module crash | `500` | error `-32603` |
+| the tool ran and failed (e.g. `TASK_NOT_FOUND`) | `200` | result with `isError: true` |
+| success | `200` | result with `structuredContent` and `isError: false` |
 
 ## The module runner
 
@@ -94,6 +149,8 @@ surfaced as `500` with that code.
 
 ```sh
 npm run test:runner   # kill-path (504) and crash (500) against fixture modules in test/fixtures
+npm run test:mcp      # MCP over HTTP: initialize, tools/list, all four tools,
+                      # the gate refusals, minted tokens via agent-auth
 npm run smoke         # end-to-end: temp ledger, agent-auth via python3, runtime up,
                       # POST + PATCH through task-mutate, /api/* asserted
 ```
@@ -102,9 +159,13 @@ npm run smoke         # end-to-end: temp ledger, agent-auth via python3, runtime
 
 Later phases, on purpose:
 
-- The MCP server and its four tools.
-- The access-check integration. No role checks exist yet on the read path;
-  every read is open.
-- No auth at the HTTP door beyond the write chain's verify step. Registration
-  is only reachable through the modules, and agent-auth enforces the admin
-  token inside.
+- The `kpi-eval` module. `read_my_kpis` computes KPI values from the org
+  projection the way `stats` does, and will move to `kpi-eval` when it lands.
+- The browser read path (`GET /api/org`, `GET /api/stats`) runs no
+  access-check yet; the gate guards the MCP tools. Wiring it into the
+  browser reads is a later phase.
+- No auth at the HTTP door beyond the write chain's verify step and the MCP
+  Bearer check. Registration is only reachable through the modules, and
+  agent-auth enforces the admin token inside.
+- `read_team_status` returns the full Org for a lead, gated at team scope.
+  Filtering the payload to the lead's own team is a later refinement.

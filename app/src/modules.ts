@@ -14,6 +14,7 @@ const REPO_ROOT = path.dirname(APP_DIR);
 
 /** Directory names under modules/, in read-chain order. */
 const MODULE_DIRS = {
+  accessCheck: "access-check-module",
   agentAuth: "agent-auth-lego-module",
   ledgerQuery: "ledger-query-module",
   orgProject: "org-project-module",
@@ -40,6 +41,7 @@ async function loadModule(dirName: string): Promise<ModuleSpec | null> {
 }
 
 export interface ModuleRegistry {
+  accessCheck: ModuleSpec;
   agentAuth: ModuleSpec;
   ledgerQuery: ModuleSpec;
   orgProject: ModuleSpec;
@@ -49,8 +51,9 @@ export interface ModuleRegistry {
 }
 
 export async function loadRegistry(): Promise<ModuleRegistry> {
-  const [agentAuth, ledgerQuery, orgProject, stats, taskMutate] =
+  const [accessCheck, agentAuth, ledgerQuery, orgProject, stats, taskMutate] =
     await Promise.all([
+      loadModule(MODULE_DIRS.accessCheck),
       loadModule(MODULE_DIRS.agentAuth),
       loadModule(MODULE_DIRS.ledgerQuery),
       loadModule(MODULE_DIRS.orgProject),
@@ -59,6 +62,7 @@ export async function loadRegistry(): Promise<ModuleRegistry> {
     ]);
 
   for (const [name, spec] of [
+    ["access-check", accessCheck],
     ["agent-auth", agentAuth],
     ["ledger-query", ledgerQuery],
     ["org-project", orgProject],
@@ -70,6 +74,7 @@ export async function loadRegistry(): Promise<ModuleRegistry> {
   }
 
   return {
+    accessCheck: accessCheck as ModuleSpec,
     agentAuth: agentAuth as ModuleSpec,
     ledgerQuery: ledgerQuery as ModuleSpec,
     orgProject: orgProject as ModuleSpec,
