@@ -115,7 +115,7 @@ missing"), so the tool ships its own definitions:
 |---|---|---|---|
 | `kpi_daily_completion` | `daily_completion_ratio` | `1.0` | 1 |
 | `kpi_blocked` | `blocked_ratio` | `0.2` | 1 |
-| `kpi_avg_progress` | `avg_progress` | `0.8` | 1 |
+| `kpi_avg_progress` | `avg_progress` | `80` | 1 |
 
 `POST /api/kpis` is the door for caller-defined KPI sets.
 

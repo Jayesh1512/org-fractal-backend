@@ -60,7 +60,7 @@ const DEFAULT_KPIS = [
     kpi_id: "kpi_avg_progress",
     name: "Average progress",
     metric: "avg_progress",
-    target: 0.8,
+    target: 80,
     window_days: 1,
   },
 ];
