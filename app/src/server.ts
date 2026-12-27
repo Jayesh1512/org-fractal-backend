@@ -25,7 +25,11 @@ const app = Fastify({
 });
 
 await app.register(cors, {
-  origin: "http://localhost:5173",
+  // Origins allowed to call the API from a browser. Comma-separated list
+  // via CORS_ORIGIN; the default keeps local development working.
+  origin: (config.corsOrigins.length === 1
+    ? config.corsOrigins[0]
+    : config.corsOrigins),
 });
 
 // The MCP door for agents, on the same server as the browser API.

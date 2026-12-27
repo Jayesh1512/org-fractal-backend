@@ -16,6 +16,7 @@ export interface Config {
   port: number;
   ledgerPath: string;
   requireAuth: boolean;
+  corsOrigins: string[];
 }
 
 function intEnv(name: string, fallback: number): number {
@@ -33,5 +34,9 @@ export function loadConfig(): Config {
     port: intEnv("PORT", 8080),
     ledgerPath: process.env.LEDGER_PATH ?? "./data/ledger.jsonl",
     requireAuth: process.env.REQUIRE_AUTH === "true",
+    corsOrigins: (process.env.CORS_ORIGIN ?? "http://localhost:5173")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
   };
 }

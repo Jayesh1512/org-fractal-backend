@@ -26,6 +26,7 @@ npm run dev     # tsx src/server.ts
 | `LEDGER_PATH` | `./data/ledger.jsonl` | Path of the append-only ledger. Relative to the repo root. Passed to modules only, never opened by the runtime itself. |
 | `LEDGER_BACKEND` | unset | Set to `agentledger` to switch the store from the JSONL file to the compforge agent-ledger SDK over SQLite (modules `agent-auth-lego`, `task-mutate`, `ledger-query`, `mock-seed`). Requires the SDK install: `pip install -r modules/<m>/requirements-agentledger.txt`. Unset keeps the stdlib JSONL store. |
 | `LEDGER_SQLITE_PATH` | `./data/ledger.sqlite` | Database file for the agentledger backend. Used only when `LEDGER_BACKEND=agentledger`. |
+| `CORS_ORIGIN` | `http://localhost:5173` | Comma-separated list of origins allowed to call the API from a browser. Set it to your deployed frontend origin, e.g. `https://fractal.130.210.100.165.sslip.io`. |
 | `REQUIRE_AUTH` | unset | `"true"` makes the Bearer header required on the browser read endpoints (401 without a valid token) and scopes every read by the verified role. Unset keeps anonymous full reads — a deployment choice, see "Read scoping" below. |
 | `AGENTINTERCOM_URL` | unset | Base URL of the agentintercom bus, forwarded to modules through the env allowlist (the same optional pattern as `LEDGER_BACKEND`). Optional: without it the MCP messaging tools answer `MESSAGING_UNAVAILABLE` (see "The messaging tools"). |
 | `AGENTINTERCOM_TOKEN` | unset | Bearer token the agent-send bus adapter presents to agentintercom. Same optionality as `AGENTINTERCOM_URL`. |
