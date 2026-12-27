@@ -211,11 +211,14 @@ async function main() {
     check("read_my_tasks is 200 ok", mine.status === 200 && mine.body?.result?.isError === false);
     check("read_my_tasks returns only own tasks", myTasks.length === 2 && myTasks.every((t: any) => ["task_w1", "task_w2"].includes(t.id)), JSON.stringify(myTasks.map((t: any) => t.id)));
 
-    // -- read_my_kpis ---------------------------------------------------------
+    // -- read_my_kpis: the default KPI set, computed by kpi-eval --------------
     const kpis = await callTool("read_my_kpis", {}, worker.token);
     const k = kpis.body?.result?.structuredContent ?? {};
-    check("read_my_kpis has dailyGoal 2 dailyDone 0", kpis.status === 200 && k.dailyGoal === 2 && k.dailyDone === 0, JSON.stringify(k));
-    check("read_my_kpis lists both tasks with statuses", Array.isArray(k.tasks) && k.tasks.length === 2 && k.tasks.every((t: any) => typeof t.status === "string"));
+    const rows: any[] = Array.isArray(k.results) ? k.results : [];
+    check("read_my_kpis is 200 ok with three result rows", kpis.status === 200 && kpis.body?.result?.isError === false && rows.length === 3, JSON.stringify(k).slice(0, 300));
+    check("read_my_kpis rows are the default KPI set", JSON.stringify(rows.map((r: any) => r.kpi_id).sort()) === JSON.stringify(["kpi_avg_progress", "kpi_blocked", "kpi_daily_completion"]), JSON.stringify(rows.map((r: any) => r.kpi_id)));
+    const dailyBefore = rows.find((r: any) => r.kpi_id === "kpi_daily_completion");
+    check("read_my_kpis daily_completion_ratio is 0 and unmet before any done", dailyBefore?.value === 0 && dailyBefore?.met === false, JSON.stringify(dailyBefore));
 
     // -- report_outcome: own task works and shows in /api/org -----------------
     const report = await callTool("report_outcome", { task_id: "task_w1", status: "done" }, worker.token);
@@ -224,6 +227,16 @@ async function main() {
     const w = (org.teams ?? []).flatMap((t: any) => t.members ?? []).find((m: any) => m.id === worker.id);
     const w1 = (w?.tasks ?? []).find((t: any) => t.id === "task_w1");
     check("reported task is done in /api/org", w1?.status === "done" && w1?.progress === 100, JSON.stringify(w1));
+
+    // -- read_my_kpis: a member with every own task done today is met ---------
+    // daily_completion_ratio is dailyDone / dailyGoal, so the worker's second
+    // task must be done too before the 1.0 target shows met: true.
+    const reportTwo = await callTool("report_outcome", { task_id: "task_w2", status: "done" }, worker.token);
+    check("report_outcome on the second own task is ok", reportTwo.status === 200 && reportTwo.body?.result?.isError === false, JSON.stringify(reportTwo.body).slice(0, 300));
+    const kpisAfter = await callTool("read_my_kpis", {}, worker.token);
+    const rowsAfter: any[] = kpisAfter.body?.result?.structuredContent?.results ?? [];
+    const dailyAfter = rowsAfter.find((r: any) => r.kpi_id === "kpi_daily_completion");
+    check("read_my_kpis daily_completion_ratio is 1 and met with a done task today", dailyAfter?.value === 1 && dailyAfter?.met === true, JSON.stringify(dailyAfter));
 
     // -- report_outcome: another member's task is FORBIDDEN -------------------
     const forbidden = await callTool("report_outcome", { task_id: "task_b1", status: "done" }, worker.token);

@@ -28,13 +28,42 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { ModuleRegistry } from "./modules.js";
 import { runModule, type ModuleError, type ModuleResult, type ModuleSpec } from "./runner.js";
-import type { Member, Org } from "./types.js";
+import type { KpiEval, Member, Org } from "./types.js";
 
 /** The one MCP protocol version this server speaks. */
 const PROTOCOL_VERSION = "2024-11-05";
 
 /** ledger-query's own fact cap; the read chain passes the same. */
 const FACTS_LIMIT = 20_000;
+
+/**
+ * The default KPI set read_my_kpis evaluates for the caller's own member
+ * scope. There is no kpi_def storage in the ledger yet, so the tool ships
+ * this fixed set; POST /api/kpis is the door for caller-defined ones.
+ */
+const DEFAULT_KPIS = [
+  {
+    kpi_id: "kpi_daily_completion",
+    name: "Daily completion",
+    metric: "daily_completion_ratio",
+    target: 1.0,
+    window_days: 1,
+  },
+  {
+    kpi_id: "kpi_blocked",
+    name: "Blocked share",
+    metric: "blocked_ratio",
+    target: 0.2,
+    window_days: 1,
+  },
+  {
+    kpi_id: "kpi_avg_progress",
+    name: "Average progress",
+    metric: "avg_progress",
+    target: 0.8,
+    window_days: 1,
+  },
+];
 
 /** JSON-RPC error codes: the standard four, plus two application codes. */
 const RPC = {
@@ -85,9 +114,10 @@ const TOOLS = [
   {
     name: "read_my_kpis",
     description:
-      "The caller's own KPI state: dailyGoal, dailyDone, and the task list " +
-      "with statuses. Computed from the org projection; the kpi-eval module " +
-      "will replace this computation when it lands.",
+      "The caller's own KPI state: one row per default KPI " +
+      "(daily_completion_ratio target 1.0, blocked_ratio target 0.2, " +
+      "avg_progress target 0.8), each with value, target, met and " +
+      "attainment, computed by the kpi-eval module from the ledger.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
@@ -292,30 +322,27 @@ export class McpChain {
     if (gateResult.kind === "forbidden") {
       return { kind: "http-error", status: 403, code: RPC.FORBIDDEN, message: gateResult.message };
     }
-    const org = await this.getOrg();
-    if (org.kind !== "ok") return moduleOutcome(org);
-    const member = this.findMember(org.output, identity.member_id);
-    if (member === null) {
-      return {
-        kind: "tool-error",
-        message: `member ${identity.member_id} not found in the org projection`,
-      };
-    }
-    // Computed from the org projection, the same fold the stats module runs.
-    // The kpi-eval module will replace this computation when it lands;
-    // until then this is the one place KPI values are derived for agents.
+    const facts = await this.run<{ facts: unknown[]; last_seq: number }>(
+      this.registry.ledgerQuery, "run", { limit: FACTS_LIMIT });
+    if (facts.kind !== "ok") return moduleOutcome(facts);
+
+    // kpi-eval folds the facts itself, so org-project is not in this chain.
+    // The verified member id is the scope; the module owns every check on
+    // the KPI definitions, so its BAD_INPUT maps to 400 via handledToOutcome.
+    const evalResult = await this.run<KpiEval>(this.registry.kpiEval, "run", {
+      facts: facts.output.facts,
+      kpis: DEFAULT_KPIS,
+      member_id: identity.member_id,
+      today: new Date().toLocaleDateString("en-CA"),
+    });
+    if (evalResult.kind !== "ok") return moduleOutcome(evalResult);
     return {
       kind: "result",
       value: {
         member_id: identity.member_id,
-        dailyGoal: member.dailyGoal,
-        dailyDone: member.dailyDone,
-        tasks: member.tasks.map((t) => ({
-          id: t.id,
-          title: t.title,
-          status: t.status,
-          progress: t.progress,
-        })),
+        team_id: identity.team_id,
+        role: identity.role,
+        results: evalResult.output.results,
       },
     };
   }

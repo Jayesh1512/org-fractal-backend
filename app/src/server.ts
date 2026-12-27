@@ -81,6 +81,18 @@ app.get("/api/activity", async (request, reply) => {
   return result.output;
 });
 
+app.post("/api/kpis", async (request, reply) => {
+  // The KPI definitions pass through from the caller; there is no kpi_def
+  // storage in the ledger yet. The module owns every check on them, so a
+  // bad definition comes back as its BAD_INPUT, mapped to 400.
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const result = await chain.getKpis(body);
+  if (result.kind !== "ok") {
+    return reply.code(httpStatus(result)).send(errorBody(result));
+  }
+  return result.output;
+});
+
 app.post("/api/tasks", async (request, reply) => {
   // The module re-verifies the token inside; this is the second lock.
   const body = (request.body ?? {}) as Record<string, unknown>;

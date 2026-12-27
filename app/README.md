@@ -35,6 +35,7 @@ npm run dev     # tsx src/server.ts
 | `POST /api/tasks` | Body `{ member_id, title, priority?, due?, caller_token }`. Runs `agent-auth` `verify`, then `task-mutate` `assign_task`. Returns `{ task_id }`. |
 | `PATCH /api/tasks/:id` | Body `{ status?, progress?, caller_token }`. Runs `agent-auth` `verify`, then `task-mutate` `update_status` (a body with `status`; `progress_effective` is 100 for `done`) or `update_progress` (a body with `progress`). One op per call; `status` wins when both are present. |
 | `GET /api/activity` | `ledger-query` (limit 20000) → `activity-feed`, with the `limit` query param forwarded when present (default 20; the module clamps out-of-range values and caps at 200). Returns `{ items }`, newest first. An empty ledger is an empty feed, still 200. |
+| `POST /api/kpis` | Body `{ kpis, member_id?, team_id? }`. `ledger-query` (limit 20000) → `kpi-eval`, with `today` = server's current date at call time. The KPI definitions pass through from the caller — each is `{ kpi_id, name, metric, target, window_days }` with `metric` one of `tasks_done_in_window`, `daily_completion_ratio`, `blocked_ratio`, `avg_progress`; exactly one of `member_id`/`team_id` scopes the eval. There is no `kpi_def` storage in the ledger yet. Returns `{ results }`. A module `BAD_INPUT` (unknown metric, missing scope, malformed definitions) is HTTP `400` with the module's error. |
 | `POST /mcp` | The MCP server, JSON-RPC 2.0 over Streamable HTTP. See "The MCP server" below. |
 
 The runtime opens the door; the module decides again inside. That is the
@@ -50,8 +51,7 @@ two-lock rule of docs/ARCHITECTURE.md, not duplication:
 
 ### Write-path HTTP mapping
 
-Read-path results keep the mapping below. Write-path handled errors map by
-the module's error code:
+Both paths map handled errors by the module's error code:
 
 | Error code | HTTP |
 |---|---|
@@ -101,9 +101,23 @@ when denied. Ids only — never tokens, never names.
 | Tool | Gate | Does |
 |---|---|---|
 | `read_my_tasks` | read `own` | `ledger-query` → `org-project`, filtered to the caller's member id. Returns `{ member_id, team_id, role, tasks }`. |
-| `read_my_kpis` | read `own` | Same chain. Returns `{ member_id, dailyGoal, dailyDone, tasks }` with statuses, computed from the org projection the same way `stats` computes them. The `kpi-eval` module will replace this computation when it lands. |
+| `read_my_kpis` | read `own` | `ledger-query` → `kpi-eval` with the caller's member scope and the default KPI set below. Returns `{ member_id, team_id, role, results }`, one row per KPI with `value`, `target`, `met`, `attainment`. |
 | `report_outcome` | write `own` | `task-mutate` `update_status` (a body with `status`; `progress_effective` is 100 for `done`) or `update_progress` (a body with `progress`) on the given `task_id`. The module re-verifies and scopes the write: a worker cannot report on another member's task — that is `FORBIDDEN_ROLE`, HTTP `403`. |
 | `read_team_status` | read `team` for a lead, read `all` for monitor/admin | `ledger-query` → `org-project`; returns the full Org. A worker passes neither gate and is refused with `403`. |
+
+### The default KPI set
+
+`read_my_kpis` evaluates a fixed default set for the caller's own member
+scope. There is no `kpi_def` storage in the ledger yet (see "Deliberately
+missing"), so the tool ships its own definitions:
+
+| kpi_id | metric | target | window_days |
+|---|---|---|---|
+| `kpi_daily_completion` | `daily_completion_ratio` | `1.0` | 1 |
+| `kpi_blocked` | `blocked_ratio` | `0.2` | 1 |
+| `kpi_avg_progress` | `avg_progress` | `0.8` | 1 |
+
+`POST /api/kpis` is the door for caller-defined KPI sets.
 
 ### MCP HTTP mapping
 
@@ -138,6 +152,7 @@ when denied. Ids only — never tokens, never names.
 | Runner result | HTTP |
 |---|---|
 | envelope `status: ok` | `200` |
+| envelope `status: error` with code `BAD_INPUT` | `400` |
 | envelope `status: error` | `500`, body carries the module's error `code` and `message` |
 | envelope `status: error` with code `TIMEOUT` (runner killed the module) | `504` |
 | no valid envelope (crash) | `500`, code `MODULE_CRASH` |
@@ -160,11 +175,13 @@ npm run smoke         # end-to-end: temp ledger, agent-auth via python3, runtime
 
 Later phases, on purpose:
 
-- The `kpi-eval` module. `read_my_kpis` computes KPI values from the org
-  projection the way `stats` does, and will move to `kpi-eval` when it lands.
-- The browser read path (`GET /api/org`, `GET /api/stats`) runs no
-  access-check yet; the gate guards the MCP tools. Wiring it into the
-  browser reads is a later phase.
+- `kpi_def` storage in the ledger. `POST /api/kpis` passes the caller's KPI
+  definitions straight through to the module, and `read_my_kpis` ships a
+  fixed default set. Storing definitions as ledger events and evaluating
+  them per member or team is future work.
+- The browser read path (`GET /api/org`, `GET /api/stats`, `GET
+  /api/activity`) runs no access-check yet; the gate guards the MCP tools.
+  Wiring it into the browser reads is a later phase.
 - No auth at the HTTP door beyond the write chain's verify step and the MCP
   Bearer check. Registration is only reachable through the modules, and
   agent-auth enforces the admin token inside.

@@ -71,3 +71,18 @@ export interface ActivityItem {
 export interface ActivityFeed {
   items: ActivityItem[];
 }
+
+/** One kpi-eval result row, from the kpi-eval module's schemas. */
+export interface KpiResult {
+  kpi_id: string;
+  metric: string;
+  value: number;
+  target: number;
+  met: boolean;
+  attainment: number;
+}
+
+/** KPI attainment, computed by the kpi-eval module from outcome events. */
+export interface KpiEval {
+  results: KpiResult[];
+}

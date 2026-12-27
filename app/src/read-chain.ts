@@ -7,7 +7,7 @@
  */
 import type { ModuleRegistry } from "./modules.js";
 import { runModule, type ModuleResult, type ModuleSpec } from "./runner.js";
-import type { ActivityFeed, Org, OrgStats } from "./types.js";
+import type { ActivityFeed, KpiEval, Org, OrgStats } from "./types.js";
 
 /** What the caller passed: ledger-query caps at 20000 facts. */
 const FACTS_LIMIT = 20_000;
@@ -23,7 +23,10 @@ export function httpStatus(result: ModuleResult<unknown>): number {
     case "ok":
       return 200;
     case "handled-error":
-      return result.error.code === "TIMEOUT" ? 504 : 500;
+      if (result.error.code === "TIMEOUT") return 504;
+      // The module refused the caller's input; the caller can fix it.
+      if (result.error.code === "BAD_INPUT") return 400;
+      return 500;
     case "crash":
       return 500;
   }
@@ -105,5 +108,28 @@ export class ReadChain {
     const input: Record<string, unknown> = { facts: facts.output.facts };
     if (limit !== undefined) input.limit = limit;
     return this.run<ActivityFeed>(this.registry.activityFeed, input);
+  }
+
+  /**
+   * ledger-query → kpi-eval. The KPI definitions pass through from the
+   * caller unchanged — there is no kpi_def storage in the ledger yet — and
+   * a BAD_INPUT from the module (unknown metric, missing scope, malformed
+   * definitions) reaches the caller as HTTP 400.
+   */
+  async getKpis(body: Record<string, unknown>): Promise<ModuleResult<KpiEval>> {
+    const facts = await this.run<{ facts: unknown[]; last_seq: number }>(
+      this.registry.ledgerQuery,
+      { limit: FACTS_LIMIT },
+    );
+    if (facts.kind !== "ok") return facts as ModuleResult<KpiEval>;
+
+    const input: Record<string, unknown> = {
+      facts: facts.output.facts,
+      kpis: body.kpis,
+      today: today(),
+    };
+    if (typeof body.member_id === "string") input.member_id = body.member_id;
+    if (typeof body.team_id === "string") input.team_id = body.team_id;
+    return this.run<KpiEval>(this.registry.kpiEval, input);
   }
 }

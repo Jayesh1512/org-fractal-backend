@@ -15,6 +15,9 @@
  * 5. Asserts the org contains the team, the member, the right task counts,
  *    that the module-assigned task is done with dailyDone 1, then kills the
  *    runtime.
+ * 6. Calls the new read endpoints: GET /api/activity (feed over the seeded
+ *    events, and the limit=1 case) and POST /api/kpis (one result row, and
+ *    an unknown metric as 400).
  */
 import { spawn } from "node:child_process";
 import { mkdtemp, open } from "node:fs/promises";
@@ -225,6 +228,21 @@ async function main() {
 
     const activityOne = await get("/api/activity?limit=1");
     check("GET /api/activity?limit=1 returns exactly 1 item", activityOne.status === 200 && Array.isArray(activityOne.body?.items) && activityOne.body.items.length === 1, JSON.stringify(activityOne.body).slice(0, 200));
+
+    // -- 7. KPI eval: ledger-query → kpi-eval ---------------------------------
+    const kpis = await send("POST", "/api/kpis", {
+      kpis: [{ kpi_id: "kpi_done", name: "Done in window", metric: "tasks_done_in_window", target: 1, window_days: 1 }],
+      member_id: memberId,
+    });
+    const row = kpis.body?.results?.[0];
+    check("POST /api/kpis is 200 with one result row", kpis.status === 200 && Array.isArray(kpis.body?.results) && kpis.body.results.length === 1, JSON.stringify(kpis.body).slice(0, 200));
+    check("POST /api/kpis row counts the task done today as met", row?.value === 1 && row?.met === true, JSON.stringify(row));
+
+    const badKpis = await send("POST", "/api/kpis", {
+      kpis: [{ kpi_id: "kpi_bad", name: "Bad metric", metric: "not_a_metric", target: 1, window_days: 1 }],
+      member_id: memberId,
+    });
+    check("POST /api/kpis with an unknown metric is 400", badKpis.status === 400, `(status=${badKpis.status} body=${JSON.stringify(badKpis.body).slice(0, 200)})`);
   } finally {
     // -- 5. kill the runtime -------------------------------------------------
     runtime.kill("SIGTERM");
