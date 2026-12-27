@@ -1,0 +1,20 @@
+# Keep the build context lean: no VCS, no installed deps, no local data,
+# no test code (nothing at runtime imports tests — the runner only ever
+# spawns modules/<dir>/src/main.py per each lego.json).
+.git
+.gitignore
+.gitattributes
+
+node_modules
+**/node_modules
+
+**/__pycache__
+**/*.pyc
+
+data
+app/dist
+app/test
+docs
+demo
+
+modules/*/tests

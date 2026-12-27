@@ -311,3 +311,109 @@ Later phases, on purpose:
   agent-auth enforces the admin token inside.
 - `read_team_status` returns the full Org for a lead, gated at team scope.
   Filtering the payload to the lead's own team is a later refinement.
+
+## Docker
+
+The repo root has a multi-stage `Dockerfile` and a `docker-compose.yml`.
+The image runs the compiled app (`node dist/server.js`) plus `python3`
+(3.11, Debian bookworm) for the lego modules, as a non-root user
+(uid/gid 10001). The image layout mirrors the repo exactly, because
+`src/modules.ts` resolves `modules/` relative to the parent of `app/`:
+
+```
+/opt/org-fractal/app/dist/            compiled server
+/opt/org-fractal/app/node_modules/    production deps only (fastify, cors)
+/opt/org-fractal/modules/<module>/    all 10 lego modules, tests stripped
+/data/                                volume — the ledger lives here
+```
+
+The image bakes in no tokens. The root admin is bootstrapped out-of-band,
+the same way `npm run smoke` does it: one `root.bootstrap` JSON Line
+appended to the ledger, holding the sha256 of the root token. The token
+itself never enters the image or the ledger — only its hash.
+
+### Build
+
+```sh
+docker build -t org-fractal-backend:0.1.0 .
+```
+
+### Run (docker)
+
+```sh
+docker volume create ofb-data
+docker run -d --name org-fractal-backend \
+  -p 8080:8080 \
+  -v ofb-data:/data \
+  org-fractal-backend:0.1.0
+
+# Bootstrap the root admin. The token comes from your shell, not the image.
+export OFB_ROOT_TOKEN="$(openssl rand -hex 32)"
+docker exec -e ROOT_TOKEN="$OFB_ROOT_TOKEN" org-fractal-backend python3 -c "
+import hashlib, json, os, time, pathlib
+event = {'ts': time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime()),
+         'type': 'root.bootstrap', 'admin_id': 'root',
+         'credential_id': 'cred_root',
+         'token_hash': hashlib.sha256(os.environ['ROOT_TOKEN'].encode()).digest().hex()}
+with pathlib.Path('/data/ledger.jsonl').open('a') as f:
+    f.write(json.dumps(event) + '\n')"
+
+# Seed the demo org, then read it back
+curl -s -X POST localhost:8080/api/seed \
+  -H 'content-type: application/json' \
+  -d "{\"caller_token\": \"$OFB_ROOT_TOKEN\"}"
+curl -s localhost:8080/api/org
+```
+
+### Run (compose)
+
+```sh
+docker compose up -d --build
+```
+
+The compose service maps port 8080, bind-mounts `./data` to `/data`, and
+passes `REQUIRE_AUTH`, `LEDGER_BACKEND`, `LEDGER_SQLITE_PATH`,
+`AGENTINTERCOM_URL` and `AGENTINTERCOM_TOKEN` through from the host
+environment (or an `.env` file next to `docker-compose.yml`). Unset vars
+keep the defaults: JSONL ledger, anonymous reads, no bus.
+
+### Volumes
+
+| Path | Holds |
+|---|---|
+| `/data/ledger.jsonl` | The append-only ledger (`LEDGER_PATH` is set to this absolute path in the image — module processes run with the module dir as cwd, so a relative path would not land on the volume). |
+| `/data/ledger.sqlite` | The SQLite store, only when `LEDGER_BACKEND=agentledger` (that path also needs the SDK inside the image — not shipped; see below). |
+
+With the compose bind mount, the host `./data` dir must be writable by
+uid 10001:
+
+```sh
+sudo chown -R 10001:10001 ./data
+```
+
+A fresh named volume needs no chown — the image creates `/data` owned by
+uid 10001, and Docker copies that ownership on first use.
+
+### Env vars the image sets
+
+`LEDGER_PATH=/data/ledger.jsonl` and `LEDGER_SQLITE_PATH=/data/ledger.sqlite`
+are baked in as defaults; override them per run if needed. `PORT` defaults
+to 8080 as before. The `HEALTHCHECK` polls `GET /api/health` every 30 s.
+
+### Not in the image
+
+- The `agentledger` SDK backend (`pip install -r modules/<m>/requirements-agentledger.txt`):
+  the JSONL store is the default and needs nothing beyond stdlib. A
+  deployment that wants the SQLite backend must extend the image and set
+  `LEDGER_BACKEND=agentledger`.
+- An agentintercom bus. Point `AGENTINTERCOM_URL`/`AGENTINTERCOM_TOKEN`
+  at a running bus for the messaging MCP tools.
+
+### Optional: publish to ghcr
+
+```sh
+docker tag org-fractal-backend:0.1.0 ghcr.io/Jayesh1512/org-fractal-backend:0.1.0
+docker tag org-fractal-backend:0.1.0 ghcr.io/Jayesh1512/org-fractal-backend:latest
+docker push ghcr.io/Jayesh1512/org-fractal-backend:0.1.0
+docker push ghcr.io/Jayesh1512/org-fractal-backend:latest
+```
