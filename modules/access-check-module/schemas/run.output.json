@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "orgmap.access-check run output",
+  "type": "object",
+  "required": ["allowed"],
+  "properties": {
+    "allowed": {
+      "const": true,
+      "description": "Always true on ok. A denial is not output; it is the FORBIDDEN error."
+    }
+  },
+  "additionalProperties": false
+}

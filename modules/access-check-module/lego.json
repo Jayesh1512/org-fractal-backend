@@ -1,0 +1,39 @@
+{
+  "manifestVersion": "1",
+  "id": "orgmap.access-check",
+  "version": "0.1.0",
+  "contract": "1.0",
+  "title": "Access Check",
+  "description": "Pure role gate: decides whether an actor may read or write a scope. No I/O.",
+  "kind": "other",
+  "command": ["python3", "src/main.py"],
+  "ops": {
+    "run": {
+      "inputSchema": "./schemas/run.input.json",
+      "outputSchema": "./schemas/run.output.json",
+      "description": "The gate. Input carries already-verified facts: actor_role (from agent-auth verify), action (read, write, or admin for the registration ops), scope (own, team, all) and optional team ids. Output is {allowed: true}; every denial is the FORBIDDEN error. The role matrix lives only here.",
+      "idempotent": true,
+      "exampleInput": {
+        "actor_role": "worker",
+        "action": "read",
+        "scope": "own",
+        "actor_team_id": "team_1",
+        "resource_team_id": "team_1"
+      }
+    }
+  },
+  "kindConsumes": [],
+  "kindProduces": [],
+  "effects": {
+    "reads": [],
+    "writes": [],
+    "destructive": false
+  },
+  "limits": {
+    "timeoutMs": 30000,
+    "maxInputBytes": 1048576,
+    "maxOutputBytes": 16777216
+  },
+  "author": "jayesh",
+  "license": "MIT"
+}

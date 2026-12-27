@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "orgmap.access-check run input",
+  "type": "object",
+  "required": ["actor_role", "action"],
+  "properties": {
+    "actor_role": {
+      "enum": ["worker", "lead", "monitor", "admin"],
+      "description": "The caller's role, already verified by agent-auth. This module does no token work; it trusts the caller to have verified."
+    },
+    "action": {
+      "enum": ["read", "write", "admin"],
+      "description": "What the caller wants to do. 'admin' covers register_team, add_member and issue_credential, which stay admin-only."
+    },
+    "scope": {
+      "enum": ["own", "team", "all"],
+      "description": "How wide the action reaches. Required for read and write; ignored for admin."
+    },
+    "resource_team_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Team the resource belongs to, when known. A team-scoped action is refused when this differs from actor_team_id."
+    },
+    "actor_team_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Team of the caller, when known. Compared against resource_team_id for team-scoped actions."
+    }
+  },
+  "additionalProperties": false
+}
