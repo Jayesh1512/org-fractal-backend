@@ -1,12 +1,24 @@
 """Concrete implementations of the ports.
 
 Spec: spec/CONVENTIONS.md section 7. This is the only layer allowed to touch the
-network, the disk, or the clock -- and therefore the only layer whose behaviour has to
-match `effects` in lego.json. Keep it thin: parse and translate, do not decide.
+network, the disk, or the clock -- and therefore the only layer whose behaviour has
+to match `effects` in lego.json. Keep it thin: parse and translate, do not decide.
+
+The ledger adapter here is a JSON-file-backed append-only event store so this
+module runs with the standard library alone. Swapping in the real agent-ledger
+SDK is a change to this file only: it must satisfy LedgerPort in ports.py and
+nothing else in the module may change.
 """
 from __future__ import annotations
 
 import datetime
+import json
+import os
+import secrets
+
+from errors import LegoError
+
+DEFAULT_LEDGER_PATH = "./data/ledger.jsonl"
 
 
 class SystemClock:
@@ -25,3 +37,57 @@ class FakeClock:
 
     def now_iso(self) -> str:
         return self.fixed
+
+
+class SecretIds:
+    """Random identifiers from the secrets module."""
+
+    def new_id(self, prefix: str) -> str:
+        return f"{prefix}_{secrets.token_hex(4)}"
+
+
+class SecretTokens:
+    """Raw credential tokens: 256 bits of randomness, url-safe."""
+
+    def new_token(self) -> str:
+        return secrets.token_urlsafe(32)
+
+
+class JsonlLedger:
+    """Append-only event store, one JSON object per line.
+
+    The path comes from context.env.LEDGER_PATH so the app decides where the
+    ledger lives; it defaults to ./data/ledger.jsonl under the process cwd.
+    Existing lines are never edited or removed -- append is the only write.
+    """
+
+    def __init__(self, path: str = DEFAULT_LEDGER_PATH):
+        self._path = path
+
+    def append(self, event: dict) -> None:
+        directory = os.path.dirname(self._path)
+        if directory:
+            os.makedirs(directory, exist_ok=True)
+        line = json.dumps(event, separators=(",", ":"), sort_keys=True)
+        with open(self._path, "a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
+
+    def events(self) -> list:
+        if not os.path.exists(self._path):
+            return []
+        out = []
+        with open(self._path, "r", encoding="utf-8") as handle:
+            for number, line in enumerate(handle, start=1):
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    out.append(json.loads(line))
+                except json.JSONDecodeError as err:
+                    # A torn or corrupt line is a bug in whoever wrote the ledger.
+                    # Say so instead of silently skipping facts.
+                    raise LegoError(
+                        "INTERNAL",
+                        f"ledger line {number} is not JSON: {err}",
+                        retryable=False)
+        return out

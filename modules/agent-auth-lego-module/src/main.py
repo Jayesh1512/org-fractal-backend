@@ -12,14 +12,16 @@ from __future__ import annotations
 import json
 import sys
 
-from adapters import SystemClock
+from adapters import JsonlLedger, SecretIds, SecretTokens, SystemClock
 from errors import LegoError, UsageError
 from log import Logger
-from service import TaskService
-from wire import RunInput, validate_input, validate_output
+from service import AgentAuthService
+from wire import validate_input, validate_output
 
 MODULE_ID = "orgmap.agent-auth"
 CONTRACT = "1.0"
+
+DEFAULT_LEDGER_PATH = "./data/ledger.jsonl"
 
 
 def emit(envelope: dict, exit_code: int) -> int:
@@ -42,7 +44,7 @@ def error_envelope(call_id: str, err: LegoError) -> dict:
 
 
 def main() -> int:
-    raw = sys.stdin.read()
+    raw = sys.stdin.read()  # to EOF: a big request arrives in several chunks
     try:
         req = json.loads(raw) if raw.strip() else {}
     except json.JSONDecodeError as e:
@@ -73,7 +75,7 @@ def main() -> int:
         return emit(error_envelope(call_id, err), 2)
 
     op = req.get("op", "run")
-    if op != "run":
+    if op not in HANDLERS:
         err = UsageError("UNKNOWN_OP", f"no such op: {op!r}")
         log.warn("unknown op requested", op=op)
         return emit(error_envelope(call_id, err), 2)
@@ -96,18 +98,18 @@ def main() -> int:
 
     # Construct the adapters at the edge and inject them. This is the only place
     # that decides which concrete implementation the domain gets.
-    service = TaskService(clock=SystemClock(), log=log)
-
-    typed: RunInput = payload  # type: ignore[assignment]
+    ledger = JsonlLedger(env.get("LEDGER_PATH", DEFAULT_LEDGER_PATH))
+    service = AgentAuthService(ledger=ledger, clock=SystemClock(),
+                               ids=SecretIds(), secrets=SecretTokens(), log=log)
 
     try:
-        output = service.run(typed)
+        output = HANDLERS[op](service, payload)
     except UsageError as err:
         log.warn("usage error", code=err.code, message=err.message)
         return emit(error_envelope(call_id, err), 2)
     except LegoError as err:
         # Errors are data: the module handled this, so exit 1 and say so.
-        log.error("run failed", code=err.code, message=err.message,
+        log.error("op failed", code=err.code, message=err.message,
                   retryable=err.retryable)
         return emit(error_envelope(call_id, err), 1)
     except Exception as err:  # noqa: BLE001 - the boundary must not leak a traceback
@@ -131,6 +133,17 @@ def main() -> int:
         "status": "ok",
         "output": output,
     }, 0)
+
+
+# One method per declared op. Op names are permanent; add a new op by adding a
+# method to AgentAuthService and one entry here plus its schemas.
+HANDLERS = {
+    "run": AgentAuthService.run,
+    "register_team": AgentAuthService.register_team,
+    "add_member": AgentAuthService.add_member,
+    "issue_credential": AgentAuthService.issue_credential,
+    "verify": AgentAuthService.verify,
+}
 
 
 if __name__ == "__main__":
