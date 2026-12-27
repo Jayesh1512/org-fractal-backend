@@ -1,0 +1,42 @@
+{
+  "manifestVersion": "1",
+  "id": "orgmap.activity-feed",
+  "version": "0.1.0",
+  "contract": "1.0",
+  "title": "Activity Feed",
+  "description": "Renders recent ledger events as a human-readable activity stream.",
+  "kind": "aggregator",
+  "command": ["python3", "src/main.py"],
+  "ops": {
+    "run": {
+      "inputSchema": "./schemas/run.input.json",
+      "outputSchema": "./schemas/run.output.json",
+      "description": "Turn recent ledger events into the activity stream: one plain-language message per known event kind, newest first, at most limit items. Pure: touches no store, reads no clock.",
+      "idempotent": true,
+      "exampleInput": {
+        "facts": [
+          { "ts": "2026-12-27T08:00:00.000Z", "type": "team.registered", "team_id": "team_outbound", "name": "Outbound" },
+          { "ts": "2026-12-27T08:01:00.000Z", "type": "member.added", "member_id": "mem_ravi", "team_id": "team_outbound", "name": "Ravi", "member_type": "person", "role": "lead" },
+          { "ts": "2026-12-27T08:10:00.000Z", "type": "task.assigned", "task_id": "task_1", "member_id": "mem_ravi", "title": "Draft outreach sequence", "priority": "high" },
+          { "ts": "2026-12-27T10:00:00.000Z", "type": "task.status_changed", "task_id": "task_1", "status": "done" }
+        ],
+        "limit": 20,
+        "actor_names": { "mem_ravi": "Ravi" }
+      }
+    }
+  },
+  "kindConsumes": [],
+  "kindProduces": [],
+  "effects": {
+    "reads": [],
+    "writes": [],
+    "destructive": false
+  },
+  "limits": {
+    "timeoutMs": 30000,
+    "maxInputBytes": 1048576,
+    "maxOutputBytes": 16777216
+  },
+  "author": "jayesh",
+  "license": "MIT"
+}

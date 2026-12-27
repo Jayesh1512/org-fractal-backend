@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "orgmap.activity-feed run input",
+  "type": "object",
+  "required": ["facts"],
+  "properties": {
+    "facts": {
+      "description": "Ledger events, oldest first, exactly as the caller read them: { ts, type, ... }. Known kinds are team.registered, member.added, task.assigned, task.status_changed, task.progress_changed and credential.issued; everything else is skipped. The shape is checked defensively in the service so malformed facts come back as BAD_INPUT with exit 1, never a crash."
+    },
+    "limit": {
+      "description": "How many items to return, newest first. Default 20, capped at 200; out-of-range values clamp to the range. A non-integer is BAD_INPUT."
+    },
+    "actor_names": {
+      "description": "Optional map of member_id to display name, used to render people as names instead of ids. A missing or non-string mapping for a member falls back to the id. Checked defensively in the service."
+    }
+  },
+  "additionalProperties": false
+}

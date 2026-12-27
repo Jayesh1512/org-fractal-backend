@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "orgmap.activity-feed run output",
+  "type": "object",
+  "required": ["items"],
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["ts", "kind", "message"],
+        "properties": {
+          "ts": {
+            "type": "string",
+            "description": "The event's ts, echoed verbatim; empty when the event carried none."
+          },
+          "kind": {
+            "type": "string",
+            "description": "The event's type, e.g. task.status_changed."
+          },
+          "message": {
+            "type": "string",
+            "description": "One plain-language sentence, e.g. \"task 'Score new leads' moved to done\"."
+          },
+          "member_id": {
+            "type": "string",
+            "description": "Present when the event is about a member: member.added, task.assigned, credential.issued."
+          },
+          "team_id": {
+            "type": "string",
+            "description": "Present when the event is about a team: team.registered, member.added."
+          },
+          "task_id": {
+            "type": "string",
+            "description": "Present when the event is about a task: task.assigned, task.status_changed, task.progress_changed."
+          }
+        },
+        "additionalProperties": false
+      },
+      "description": "The feed, newest first: at most limit items, ties keeping the ledger's append order with the later append first."
+    }
+  },
+  "additionalProperties": false
+}
