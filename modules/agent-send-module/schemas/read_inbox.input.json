@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "orgmap.agent-send read_inbox input",
+  "type": "object",
+  "required": ["caller_token"],
+  "properties": {
+    "caller_token": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Token of the receiving member. The member must have a registered agentintercom agent identity."
+    },
+    "wait_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 25000,
+      "description": "How long the bus may wait for a message before returning an empty reservation. Defaults to 0: return at once."
+    }
+  },
+  "additionalProperties": false
+}

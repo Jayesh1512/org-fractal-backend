@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "orgmap.agent-send send_message input",
+  "type": "object",
+  "required": ["caller_token", "to_member_id", "body"],
+  "properties": {
+    "caller_token": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Token of the sending member. Same-team messaging is open to every role; cross-team messaging needs lead or admin."
+    },
+    "to_member_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Recipient member id. Must exist in the ledger and have a registered agentintercom agent identity."
+    },
+    "body": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 65536,
+      "description": "Message text. Carried by the bus; never written to the ledger."
+    },
+    "subject": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Optional short label, recorded in the ledger event so the activity feed shows what the message was about."
+    }
+  },
+  "additionalProperties": false
+}

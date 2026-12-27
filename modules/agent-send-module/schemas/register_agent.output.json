@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "orgmap.agent-send register_agent output",
+  "type": "object",
+  "required": ["member_id", "agentintercom_agent_id", "registered"],
+  "properties": {
+    "member_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The registered member."
+    },
+    "agentintercom_agent_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The bus identity now mapped to that member."
+    },
+    "registered": {
+      "type": "boolean"
+    }
+  },
+  "additionalProperties": false
+}

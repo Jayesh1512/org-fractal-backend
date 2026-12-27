@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "orgmap.agent-send read_inbox output",
+  "type": "object",
+  "required": ["messages"],
+  "properties": {
+    "messages": {
+      "type": "array",
+      "items": { "type": "object" },
+      "description": "Committed messages as the bus delivered them. Empty when the inbox had nothing."
+    }
+  },
+  "additionalProperties": false
+}

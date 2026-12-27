@@ -1,0 +1,55 @@
+{
+  "manifestVersion": "1",
+  "id": "orgmap.agent-send",
+  "version": "0.1.0",
+  "contract": "1.0",
+  "title": "Agent Send",
+  "description": "Delivers an agent-to-agent message through agentintercom and logs it in the ledger.",
+  "kind": "other",
+  "command": ["python3", "src/main.py"],
+  "nondeterministic": true,
+  "ops": {
+    "run": {
+      "inputSchema": "./schemas/run.input.json",
+      "outputSchema": "./schemas/run.output.json",
+      "description": "Ping and self-description. Echoes the given callId and returns ok.",
+      "idempotent": true,
+      "exampleInput": { "callId": "ping-1" }
+    },
+    "send_message": {
+      "inputSchema": "./schemas/send_message.input.json",
+      "outputSchema": "./schemas/send_message.output.json",
+      "description": "Deliver an agent-to-agent message through agentintercom (POST /v1/messages, 202 receipt) and append a message.sent event to the ledger. The body text goes to the bus only, never to the ledger. Same-team messaging is open to every role; cross-team messaging needs lead or admin.",
+      "idempotent": false,
+      "exampleInput": { "caller_token": "<caller token>", "to_member_id": "mem_x", "body": "Handing over the contact list, see task task_x.", "subject": "handover" }
+    },
+    "read_inbox": {
+      "inputSchema": "./schemas/read_inbox.input.json",
+      "outputSchema": "./schemas/read_inbox.output.json",
+      "description": "Reserve and commit the caller's inbox on agentintercom and append one message.delivered event per message. The caller's member must have a registered agentintercom identity (message.agent_registered), else BUS_IDENTITY_MISSING.",
+      "idempotent": false,
+      "exampleInput": { "caller_token": "<caller token>", "wait_ms": 0 }
+    },
+    "register_agent": {
+      "inputSchema": "./schemas/register_agent.input.json",
+      "outputSchema": "./schemas/register_agent.output.json",
+      "description": "Map the caller's member id to its agentintercom agent identity by appending a message.agent_registered event. Caller must verify as lead or admin.",
+      "idempotent": true,
+      "exampleInput": { "caller_token": "<caller token>", "agentintercom_agent_id": "agt_sourcer_1" }
+    }
+  },
+  "kindConsumes": [],
+  "kindProduces": [],
+  "effects": {
+    "reads": ["db:agent-ledger", "network:http://127.0.0.1:4765"],
+    "writes": ["db:agent-ledger"],
+    "destructive": false
+  },
+  "limits": {
+    "timeoutMs": 30000,
+    "maxInputBytes": 1048576,
+    "maxOutputBytes": 16777216
+  },
+  "author": "jayesh",
+  "license": "MIT"
+}
