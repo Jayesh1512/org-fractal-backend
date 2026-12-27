@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "orgmap.task-mutate update_status output",
+  "type": "object",
+  "required": ["task_id", "status", "progress_effective"],
+  "properties": {
+    "task_id": { "type": "string", "minLength": 1 },
+    "status": {
+      "enum": ["todo", "in-progress", "review", "done", "blocked"]
+    },
+    "progress_effective": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100,
+      "description": "100 when status is done (org-project clamps it), else the task's current progress."
+    }
+  },
+  "additionalProperties": false
+}

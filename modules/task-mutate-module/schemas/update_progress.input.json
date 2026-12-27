@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "orgmap.task-mutate update_progress input",
+  "type": "object",
+  "required": ["caller_token", "task_id", "progress"],
+  "properties": {
+    "caller_token": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Token of the caller: admin anywhere, lead for own team, worker for own tasks."
+    },
+    "task_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Task to update. Must exist in the ledger."
+    },
+    "progress": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100,
+      "description": "Percent done. Out of range is rejected with BAD_INPUT."
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,55 @@
+{
+  "manifestVersion": "1",
+  "id": "orgmap.task-mutate",
+  "version": "0.1.0",
+  "contract": "1.0",
+  "title": "Task Mutate",
+  "description": "Appends task assignment, status and progress events to the agent-ledger.",
+  "kind": "other",
+  "command": ["python3", "src/main.py"],
+  "nondeterministic": true,
+  "ops": {
+    "run": {
+      "inputSchema": "./schemas/run.input.json",
+      "outputSchema": "./schemas/run.output.json",
+      "description": "Ping and self-description. Echoes the given callId and returns ok.",
+      "idempotent": true,
+      "exampleInput": { "callId": "ping-1" }
+    },
+    "assign_task": {
+      "inputSchema": "./schemas/assign_task.input.json",
+      "outputSchema": "./schemas/assign_task.output.json",
+      "description": "Assign a task to an existing member. Caller token must verify: admin anywhere, lead for own team, worker for own member id. Appends task.assigned with a fresh time-ordered task id.",
+      "idempotent": false,
+      "exampleInput": { "caller_token": "<caller token>", "member_id": "mem_x", "title": "Draft outreach sequence", "priority": "high", "due": "2h" }
+    },
+    "update_status": {
+      "inputSchema": "./schemas/update_status.input.json",
+      "outputSchema": "./schemas/update_status.output.json",
+      "description": "Move an existing task to a new status. Worker own tasks, lead own team, admin anywhere. Appends task.status_changed; progress_effective is 100 when status is done.",
+      "idempotent": false,
+      "exampleInput": { "caller_token": "<caller token>", "task_id": "task_x", "status": "in-progress" }
+    },
+    "update_progress": {
+      "inputSchema": "./schemas/update_progress.input.json",
+      "outputSchema": "./schemas/update_progress.output.json",
+      "description": "Set an existing task's progress, 0..100. Same authorization as update_status. Out-of-range progress is rejected with BAD_INPUT. Appends task.progress_changed.",
+      "idempotent": false,
+      "exampleInput": { "caller_token": "<caller token>", "task_id": "task_x", "progress": 55 }
+    }
+  },
+  "kindConsumes": [],
+  "kindProduces": [],
+  "effects": {
+    "reads": ["db:agent-ledger"],
+    "writes": ["db:agent-ledger"],
+    "destructive": false
+  },
+  "limits": {
+    "timeoutMs": 30000,
+    "maxInputBytes": 1048576,
+    "maxOutputBytes": 16777216
+  },
+  "author": "jayesh",
+  "license": "MIT"
+}

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "orgmap.task-mutate update_status input",
+  "type": "object",
+  "required": ["caller_token", "task_id", "status"],
+  "properties": {
+    "caller_token": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Token of the caller: admin anywhere, lead for own team, worker for own tasks."
+    },
+    "task_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Task to update. Must exist in the ledger."
+    },
+    "status": {
+      "enum": ["todo", "in-progress", "review", "done", "blocked"],
+      "description": "The task's new status. done sets progress to 100 in the projection."
+    }
+  },
+  "additionalProperties": false
+}

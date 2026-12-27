@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "orgmap.task-mutate assign_task output",
+  "type": "object",
+  "required": ["task_id"],
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Time-ordered id (UUIDv7 shape) of the new task."
+    }
+  },
+  "additionalProperties": false
+}
