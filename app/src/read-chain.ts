@@ -87,12 +87,26 @@ export class ReadChain {
     }
     const org = await this.getOrg();
     if (org.kind !== "ok") return org as ModuleResult<OrgStats>;
+    return this.statsFromOrg(org.output);
+  }
 
-    const stats = await this.run<OrgStats>(this.registry.stats, {
-      org: org.output,
+  /**
+   * stats over an Org the caller already has. The scoped browser read (see
+   * src/scope.ts) passes the scoped Org here, so the header totals describe
+   * exactly the map the caller may see.
+   */
+  async statsFromOrg(
+    org: Org,
+  ): Promise<ModuleResult<OrgStats> | { kind: "unavailable" }> {
+    if (this.registry.stats === null) {
+      return {
+        kind: "unavailable",
+      } as const;
+    }
+    return this.run<OrgStats>(this.registry.stats, {
+      org,
       today: today(),
     });
-    return stats;
   }
 
   /** ledger-query → activity-feed. An empty ledger is an empty feed. */

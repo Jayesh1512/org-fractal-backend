@@ -13,8 +13,10 @@
     "dev": "tsx src/server.ts",
     "smoke": "tsx scripts/smoke.ts",
     "test:runner": "tsx scripts/runner.tests.ts",
+    "test:scope": "tsx test/scope.tests.ts",
     "test:mcp": "tsx test/mcp.tests.ts",
-    "test:http": "tsx test/http.tests.ts"
+    "test:http": "tsx test/http.tests.ts",
+    "test": "npm run test:runner && npm run test:scope && npm run test:mcp && npm run test:http"
   },
   "dependencies": {
     "@fastify/cors": "11.4.3",

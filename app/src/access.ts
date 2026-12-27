@@ -16,6 +16,7 @@
  * Gate decisions are logged as JSON Lines on stderr, ids only — no tokens,
  * no member names (CONVENTIONS §8.5).
  */
+import type { FastifyRequest } from "fastify";
 import type { ModuleRegistry } from "./modules.js";
 import { runModule, type ModuleError, type ModuleResult, type ModuleSpec } from "./runner.js";
 import { gateScope, type VerifiedIdentity } from "./scope.js";
@@ -34,6 +35,14 @@ export interface SeedOutput {
 export type HttpOutcome<T> =
   | { kind: "result"; value: T }
   | { kind: "http-error"; status: number; code: string; message: string };
+
+/** Extract the Bearer token, or null when missing or malformed. */
+export function bearerToken(request: FastifyRequest): string | null {
+  const header = request.headers.authorization;
+  if (typeof header !== "string") return null;
+  const match = /^Bearer ([^\s]+)$/.exec(header);
+  return match?.[1] ?? null;
+}
 
 /** One gate decision, JSON Lines on stderr. Ids only, never tokens. */
 function gateLog(fields: {

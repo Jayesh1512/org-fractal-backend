@@ -2,12 +2,14 @@
  * The thin Fastify runtime. It composes modules; it has no domain logic.
  */
 import cors from "@fastify/cors";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import Fastify from "fastify";
-import { AccessChain } from "./access.js";
+import { AccessChain, bearerToken } from "./access.js";
 import { loadConfig } from "./config.js";
 import { loadRegistry } from "./modules.js";
 import { registerMcp } from "./mcp.js";
 import { errorBody, httpStatus, ReadChain } from "./read-chain.js";
+import { scopeOrg, type VerifiedIdentity } from "./scope.js";
 import { WriteChain, writeHttpStatus } from "./write-chain.js";
 
 const config = loadConfig();
@@ -30,21 +32,112 @@ await app.register(cors, {
 // Every tool call is verify (agent-auth) → gate (access-check) → the work.
 registerMcp(app, { registry, ledgerPath: config.ledgerPath });
 
+/**
+ * The browser read door. An optional Bearer token upgrades the read to a
+ * scoped one:
+ *
+ * - No Authorization header at all: with REQUIRE_AUTH unset this is the
+ *   anonymous local use of the map — full org, no modules for auth. With
+ *   REQUIRE_AUTH=true it is 401.
+ * - A Bearer token: verify (agent-auth) → gate (access-check, action read at
+ *   the role's breadth) → the read chain, then the payload scoped by
+ *   src/scope.ts. A token that does not verify is 401; a gate denial is 403.
+ *
+ * Returns null when the reply is already sent; otherwise the verified
+ * identity, or null inside for an anonymous read.
+ */
+async function readAccess(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  endpoint: string,
+): Promise<{ identity: VerifiedIdentity | null } | null> {
+  const token = bearerToken(request);
+  if (token === null) {
+    if (config.requireAuth) {
+      await reply.code(401).send({
+        error: {
+          code: "UNAUTHENTICATED",
+          message:
+            "REQUIRE_AUTH is on: the Authorization header must be 'Bearer <token>'",
+        },
+      });
+      return null;
+    }
+    return { identity: null };
+  }
+  const verified = await access.verify(token);
+  if (verified.kind !== "ok") {
+    await reply.code(verified.status).send({
+      error: {
+        code: verified.status === 401 ? "UNAUTHENTICATED" : "MODULE_CRASH",
+        message: verified.message,
+      },
+    });
+    return null;
+  }
+  const gate = await access.gate(endpoint, verified.identity, "read");
+  if (gate.kind === "forbidden") {
+    await reply.code(403).send({
+      error: { code: "FORBIDDEN", message: gate.message },
+    });
+    return null;
+  }
+  return { identity: verified.identity };
+}
+
+/**
+ * The requested KPI scope, capped by the verified identity: a worker
+ * evaluates at own-member scope, a lead at own-team scope, whatever the body
+ * asked for; monitor and admin pass through. The allow-or-deny decision was
+ * access-check's; this applies the verified identity to the eval scope.
+ */
+function cappedKpiScope(
+  body: Record<string, unknown>,
+  identity: VerifiedIdentity,
+): Record<string, unknown> {
+  switch (identity.role) {
+    case "monitor":
+    case "admin":
+      return body;
+    case "lead":
+      return identity.team_id === null
+        ? { ...body, team_id: undefined, member_id: identity.member_id }
+        : { ...body, member_id: undefined, team_id: identity.team_id };
+    case "worker":
+      return { ...body, team_id: undefined, member_id: identity.member_id };
+  }
+}
+
 app.get("/api/health", async () => {
   // No module runs here.
   return { ok: true };
 });
 
-app.get("/api/org", async (_request, reply) => {
+app.get("/api/org", async (request, reply) => {
+  const reader = await readAccess(request, reply, "GET /api/org");
+  if (reader === null) return;
   const result = await chain.getOrg();
   if (result.kind !== "ok") {
     return reply.code(httpStatus(result)).send(errorBody(result));
   }
-  return result.output;
+  return reader.identity === null
+    ? result.output
+    : scopeOrg(result.output, reader.identity);
 });
 
-app.get("/api/stats", async (_request, reply) => {
-  const result = await chain.getStats();
+app.get("/api/stats", async (request, reply) => {
+  const reader = await readAccess(request, reply, "GET /api/stats");
+  if (reader === null) return;
+  const org = await chain.getOrg();
+  if (org.kind !== "ok") {
+    return reply.code(httpStatus(org)).send(errorBody(org));
+  }
+  // The totals describe the map the caller may see: the scoped Org when a
+  // verified identity asked, the full Org otherwise.
+  const scoped = reader.identity === null
+    ? org.output
+    : scopeOrg(org.output, reader.identity);
+  const result = await chain.statsFromOrg(scoped);
   if (result.kind === "unavailable") {
     return reply.code(503).send({
       error: {
@@ -61,6 +154,8 @@ app.get("/api/stats", async (_request, reply) => {
 });
 
 app.get("/api/activity", async (request, reply) => {
+  const reader = await readAccess(request, reply, "GET /api/activity");
+  if (reader === null) return;
   // A non-integer limit is refused at the door; in-range work (clamping,
   // the default 20, the cap at 200) is the module's contract, not ours.
   const raw = (request.query as { limit?: string }).limit;
@@ -84,11 +179,14 @@ app.get("/api/activity", async (request, reply) => {
 });
 
 app.post("/api/kpis", async (request, reply) => {
+  const reader = await readAccess(request, reply, "POST /api/kpis");
+  if (reader === null) return;
   // The KPI definitions pass through from the caller; there is no kpi_def
   // storage in the ledger yet. The module owns every check on them, so a
   // bad definition comes back as its BAD_INPUT, mapped to 400.
   const body = (request.body ?? {}) as Record<string, unknown>;
-  const result = await chain.getKpis(body);
+  const scoped = reader.identity === null ? body : cappedKpiScope(body, reader.identity);
+  const result = await chain.getKpis(scoped);
   if (result.kind !== "ok") {
     return reply.code(httpStatus(result)).send(errorBody(result));
   }

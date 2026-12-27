@@ -24,18 +24,19 @@ npm run dev     # tsx src/server.ts
 |---|---|---|
 | `PORT` | `8080` | HTTP port the server listens on. |
 | `LEDGER_PATH` | `./data/ledger.jsonl` | Path of the append-only ledger. Relative to the repo root. Passed to modules only, never opened by the runtime itself. |
+| `REQUIRE_AUTH` | unset | `"true"` makes the Bearer header required on the browser read endpoints (401 without a valid token) and scopes every read by the verified role. Unset keeps anonymous full reads — a deployment choice, see "Read scoping" below. |
 
 ## Endpoints
 
 | Endpoint | Does |
 |---|---|
 | `GET /api/health` | `{ ok: true }`. Runs no module. |
-| `GET /api/org` | `ledger-query` (limit 20000) → `org-project` (`today` = server's current date at call time). Returns the Org object. |
-| `GET /api/stats` | Same chain, then `stats`. Returns the header totals. |
+| `GET /api/org` | `ledger-query` (limit 20000) → `org-project` (`today` = server's current date at call time). Returns the Org object. An optional `Authorization: Bearer` header scopes the read when `REQUIRE_AUTH=true` (see "Read scoping"). |
+| `GET /api/stats` | Same chain, then `stats`. Returns the header totals. Optional Bearer, like `/api/org`; a scoped caller's totals describe the org they may see. |
 | `POST /api/tasks` | Body `{ member_id, title, priority?, due?, caller_token }`. Runs `agent-auth` `verify`, then `task-mutate` `assign_task`. Returns `{ task_id }`. |
 | `PATCH /api/tasks/:id` | Body `{ status?, progress?, caller_token }`. Runs `agent-auth` `verify`, then `task-mutate` `update_status` (a body with `status`; `progress_effective` is 100 for `done`) or `update_progress` (a body with `progress`). One op per call; `status` wins when both are present. |
-| `GET /api/activity` | `ledger-query` (limit 20000) → `activity-feed`, with the `limit` query param forwarded when present (default 20; the module clamps out-of-range values and caps at 200). Returns `{ items }`, newest first. An empty ledger is an empty feed, still 200. |
-| `POST /api/kpis` | Body `{ kpis, member_id?, team_id? }`. `ledger-query` (limit 20000) → `kpi-eval`, with `today` = server's current date at call time. The KPI definitions pass through from the caller — each is `{ kpi_id, name, metric, target, window_days }` with `metric` one of `tasks_done_in_window`, `daily_completion_ratio`, `blocked_ratio`, `avg_progress`; exactly one of `member_id`/`team_id` scopes the eval. There is no `kpi_def` storage in the ledger yet. Returns `{ results }`. A module `BAD_INPUT` (unknown metric, missing scope, malformed definitions) is HTTP `400` with the module's error. |
+| `GET /api/activity` | `ledger-query` (limit 20000) → `activity-feed`, with the `limit` query param forwarded when present (default 20; the module clamps out-of-range values and caps at 200). Returns `{ items }`, newest first. An empty ledger is an empty feed, still 200. Gated like the other reads when `REQUIRE_AUTH=true`, but the feed itself is not filtered per role yet — see "Read scoping". |
+| `POST /api/kpis` | Body `{ kpis, member_id?, team_id? }`. `ledger-query` (limit 20000) → `kpi-eval`, with `today` = server's current date at call time. The KPI definitions pass through from the caller — each is `{ kpi_id, name, metric, target, window_days }` with `metric` one of `tasks_done_in_window`, `daily_completion_ratio`, `blocked_ratio`, `avg_progress`; exactly one of `member_id`/`team_id` scopes the eval. There is no `kpi_def` storage in the ledger yet. Returns `{ results }`. A module `BAD_INPUT` (unknown metric, missing scope, malformed definitions) is HTTP `400` with the module's error. With a verified identity the requested scope is capped to what that identity may read (see "Read scoping"). |
 | `POST /api/seed` | Body `{ caller_token }`. Admin-only. Runs `agent-auth` `verify`, then `access-check` (action `admin`), then `mock-seed` op `seed` pointed at `LEDGER_PATH`. Returns the module's output: `{ seeded: true, teams, members, tasks, events }` on a fresh ledger, `{ seeded: false, reason: "ALREADY_SEEDED" }` on a seeded one — both `200`, the second is the idempotent answer, not an error. |
 | `POST /mcp` | The MCP server, JSON-RPC 2.0 over Streamable HTTP. See "The MCP server" below. |
 
@@ -84,6 +85,50 @@ Both of the module's ok outcomes come back as `200`. `ALREADY_SEEDED` is the
 idempotent answer for an already-seeded ledger, not an error. To re-seed,
 point `LEDGER_PATH` at a fresh file (the module deletes nothing; see the
 module's README). Each gate decision is one JSON Line on stderr, ids only.
+
+## Read scoping and REQUIRE_AUTH
+
+The browser read endpoints — `GET /api/org`, `GET /api/stats`,
+`GET /api/activity`, `POST /api/kpis` — take an optional
+`Authorization: Bearer <token>` header.
+
+**Anonymous reads are a deployment choice.** With `REQUIRE_AUTH` unset (the
+default), a request with no Authorization header behaves exactly as before:
+full org, no auth modules run. This keeps the map working for anonymous
+local use. A deployment that wants the map locked down sets
+`REQUIRE_AUTH=true`.
+
+With `REQUIRE_AUTH=true`:
+
+- A request with no Authorization header is `401` before any module runs.
+- A token that does not verify (unknown, rotated, malformed header) is
+  `401`, from the `agent-auth` `verify` op — the ledger decides, never the
+  request.
+- The verified identity then goes through the `access-check` module
+  (spawned per call, the same gate as the MCP path): action `read` at the
+  breadth the role asks for — worker `own`, lead `team`, monitor and admin
+  `all`. A denial is `403`. Gate decisions log as JSON Lines on stderr,
+  ids only.
+- The payload is then scoped in `src/scope.ts`, pure functions on the Org
+  object after the read chain — never inside the modules:
+  - **monitor, admin** — the Org unchanged.
+  - **lead** — own team only; other teams are not in the payload. A lead
+    whose team is unknown sees an empty org.
+  - **worker** — every team and member stays visible as map blocks, but
+    only the caller's own member keeps task details. Every other member is
+    a bare block: no tasks, no focus, no daily counts.
+- `GET /api/stats` computes the totals from the same scoped Org, so the
+  header numbers describe the map the caller may see.
+- `POST /api/kpis` caps the requested scope to the verified identity: a
+  worker evaluates at own-member scope and a lead at own-team scope,
+  whatever the body asked for; monitor and admin pass through.
+- `GET /api/activity` is gated (401/403 like the rest) but the feed items
+  are not filtered per role yet; the scoped view is the Org. Filtering the
+  feed is a later refinement.
+
+The scope filtering is payload shaping only; the allow-or-deny decision is
+always the access-check module's, and the token check is always agent-
+auth's. Nothing here re-implements the role matrix in TypeScript.
 
 ## The MCP server
 
@@ -187,13 +232,17 @@ surfaced as `500` with that code.
 
 ```sh
 npm run test:runner   # kill-path (504) and crash (500) against fixture modules in test/fixtures
+npm run test:scope    # unit tests for the pure read-scoping functions in src/scope.ts
 npm run test:mcp      # MCP over HTTP: initialize, tools/list, all four tools,
                       # the gate refusals, minted tokens via agent-auth
-npm run test:http     # the seed endpoint: 401/403 refusals, the admin happy
-                      # path, ALREADY_SEEDED; the anonymous read baseline
+npm run test:http     # the browser door: the seed endpoint (401/403, admin
+                      # happy path, ALREADY_SEEDED) and REQUIRE_AUTH read
+                      # scoping (worker/lead/monitor, 401s, anonymous baseline)
 npm run smoke         # end-to-end: temp ledger, agent-auth via python3, runtime up,
                       # POST + PATCH through task-mutate, /api/* asserted
 ```
+
+`npm test` runs all four suites in order.
 
 ## Deliberately missing
 
@@ -203,9 +252,9 @@ Later phases, on purpose:
   definitions straight through to the module, and `read_my_kpis` ships a
   fixed default set. Storing definitions as ledger events and evaluating
   them per member or team is future work.
-- The browser read path (`GET /api/org`, `GET /api/stats`, `GET
-  /api/activity`) runs no access-check yet; the gate guards the MCP tools.
-  Wiring it into the browser reads is a later phase.
+- `GET /api/activity` is gated when `REQUIRE_AUTH=true` but its feed items
+  are not filtered per role yet; only the Org object (and the stats and KPI
+  scopes derived from it) is scoped. See "Read scoping".
 - No auth at the HTTP door beyond the write chain's verify step and the MCP
   Bearer check. Registration is only reachable through the modules, and
   agent-auth enforces the admin token inside.
