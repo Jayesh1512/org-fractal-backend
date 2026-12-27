@@ -12,9 +12,13 @@ import type { ActivityFeed, KpiEval, Org, OrgStats } from "./types.js";
 /** What the caller passed: ledger-query caps at 20000 facts. */
 const FACTS_LIMIT = 20_000;
 
-/** The server's current local date, YYYY-MM-DD. */
+/** The server's current UTC date, YYYY-MM-DD.
+ *
+ *  Modules stamp event timestamps in UTC, and "done today" compares the
+ *  event's date part against this value. It must be the same clock:
+ *  a local date ahead of UTC made doneToday read 0 after local midnight. */
 export function today(): string {
-  return new Date().toLocaleDateString("en-CA");
+  return new Date().toISOString().slice(0, 10);
 }
 
 /** HTTP status for a module result. */

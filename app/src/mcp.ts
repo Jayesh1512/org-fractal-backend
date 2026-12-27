@@ -339,7 +339,7 @@ export class McpChain {
       if (facts.kind !== "ok") return facts as ModuleResult<Org>;
       return this.run<Org>(this.registry.orgProject, "run", {
         facts: facts.output.facts,
-        today: new Date().toLocaleDateString("en-CA"),
+        today: new Date().toISOString().slice(0, 10),
       });
     });
   }
@@ -397,7 +397,7 @@ export class McpChain {
       facts: facts.output.facts,
       kpis: DEFAULT_KPIS,
       member_id: identity.member_id,
-      today: new Date().toLocaleDateString("en-CA"),
+      today: new Date().toISOString().slice(0, 10),
     });
     if (evalResult.kind !== "ok") return moduleOutcome(evalResult);
     return {
