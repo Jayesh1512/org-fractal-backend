@@ -1,0 +1,23 @@
+{
+  "manifestVersion": "1",
+  "id": "orgmap.test.garbage",
+  "version": "0.1.0",
+  "contract": "1.0",
+  "title": "Garbage Fixture",
+  "description": "Test fixture: prints non-JSON garbage to stdout and exits 0. The runner must report a crash, not hang.",
+  "kind": "other",
+  "command": ["python3", "src/main.py"],
+  "ops": {
+    "run": {
+      "description": "Prints garbage and exits 0."
+    }
+  },
+  "effects": {
+    "reads": [],
+    "writes": [],
+    "destructive": false
+  },
+  "limits": { "timeoutMs": 30000 },
+  "author": "jayesh",
+  "license": "MIT"
+}

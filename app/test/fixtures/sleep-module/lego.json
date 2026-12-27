@@ -1,0 +1,23 @@
+{
+  "manifestVersion": "1",
+  "id": "orgmap.test.sleep",
+  "version": "0.1.0",
+  "contract": "1.0",
+  "title": "Sleep Fixture",
+  "description": "Test fixture: reads the request, then sleeps far past any deadline before answering.",
+  "kind": "other",
+  "command": ["python3", "src/main.py"],
+  "ops": {
+    "run": {
+      "description": "Sleeps 30 s, then would answer ok."
+    }
+  },
+  "effects": {
+    "reads": [],
+    "writes": [],
+    "destructive": false
+  },
+  "limits": { "timeoutMs": 30000 },
+  "author": "jayesh",
+  "license": "MIT"
+}
