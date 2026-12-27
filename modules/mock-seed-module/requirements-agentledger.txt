@@ -1,0 +1,21 @@
+# Opt-in dependency pins for the agent-ledger SDK adapter (AgentLedgerStore
+# in src/adapters.py). The default mode of this module is stdlib-only and
+# installs nothing. Install this file only to run with
+# LEDGER_BACKEND=agentledger.
+#
+# The SDK itself was tested at git commit
+#   60420820fe4a09fcd968538418ac1e2f74acd899
+# (git+https://github.com/compforge/agent-ledger@<commit>#subdirectory=python).
+# That commit is published to PyPI as version 0.2.0, so the exact pin below
+# is the tested artifact. All other pins are the exact versions pip resolved
+# from that commit on Python 3.12 (also verified on 3.14).
+compforge-agent-ledger[sql]==0.2.0
+pydantic==2.14.4
+pydantic-core==2.50.5
+rfc8785==0.1.4
+typing-inspection==0.4.5
+typing-extensions==4.16.0
+annotated-types==0.8.0
+SQLAlchemy==2.1.10
+greenlet==3.5.6
+aiosqlite==0.22.1
