@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "orgmap.mock-seed seed input",
+  "type": "object",
+  "required": ["caller_token"],
+  "properties": {
+    "caller_token": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Token of the caller. Only an admin may seed: the ledger decides, never the request."
+    },
+    "ledger_path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Optional ledger path override. Default is context.env.LEDGER_PATH, which is how the app normally points the module at its ledger."
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "orgmap.mock-seed reset output",
+  "type": "object",
+  "properties": {},
+  "additionalProperties": false,
+  "description": "Reset never succeeds: it always refuses with RESET_UNSUPPORTED, so no ok output exists."
+}

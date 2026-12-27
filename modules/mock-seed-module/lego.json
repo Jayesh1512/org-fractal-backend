@@ -1,0 +1,47 @@
+{
+  "manifestVersion": "1",
+  "id": "orgmap.mock-seed",
+  "version": "0.1.0",
+  "contract": "1.0",
+  "title": "Mock Seed",
+  "description": "One-time loader: seeds the ledger with demo teams, members, tasks and outcomes.",
+  "kind": "other",
+  "command": ["python3", "src/main.py"],
+  "ops": {
+    "run": {
+      "inputSchema": "./schemas/run.input.json",
+      "outputSchema": "./schemas/run.output.json",
+      "description": "Ping and self-description. Echoes the given callId and returns ok. Touches nothing.",
+      "idempotent": true,
+      "exampleInput": { "callId": "ping-1" }
+    },
+    "seed": {
+      "inputSchema": "./schemas/seed.input.json",
+      "outputSchema": "./schemas/seed.output.json",
+      "description": "Seed the ledger with the demo dataset (3 teams, their members and tasks, at mockData's statuses), then a seed.marker. Admin only. Idempotent: a ledger that already holds a seed.marker gets { seeded: false, reason: 'ALREADY_SEEDED' }; a partial seed (no marker) is completed, because every event id is deterministic and already-written facts are skipped.",
+      "idempotent": true,
+      "exampleInput": { "caller_token": "<admin token>" }
+    },
+    "reset": {
+      "inputSchema": "./schemas/reset.input.json",
+      "outputSchema": "./schemas/reset.output.json",
+      "description": "Always refuses with RESET_UNSUPPORTED: the ledger is append-only and nothing is ever deleted. To re-seed, point LEDGER_PATH at a fresh file. Admin only, so a non-admin learns nothing from the attempt.",
+      "idempotent": true,
+      "exampleInput": { "caller_token": "<admin token>" }
+    }
+  },
+  "kindConsumes": [],
+  "kindProduces": [],
+  "effects": {
+    "reads": ["db:agent-ledger"],
+    "writes": ["db:agent-ledger"],
+    "destructive": false
+  },
+  "limits": {
+    "timeoutMs": 30000,
+    "maxInputBytes": 1048576,
+    "maxOutputBytes": 16777216
+  },
+  "author": "jayesh",
+  "license": "MIT"
+}

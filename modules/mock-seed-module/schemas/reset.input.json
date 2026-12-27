@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "orgmap.mock-seed reset input",
+  "type": "object",
+  "required": ["caller_token"],
+  "properties": {
+    "caller_token": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Token of the caller. Only an admin may even ask; the op refuses for every caller."
+    }
+  },
+  "additionalProperties": false
+}

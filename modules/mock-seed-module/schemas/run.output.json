@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "orgmap.mock-seed run output",
+  "type": "object",
+  "required": ["ok", "echoed"],
+  "properties": {
+    "ok": { "type": "boolean" },
+    "echoed": { "type": "string" }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "orgmap.mock-seed seed output",
+  "type": "object",
+  "required": ["seeded"],
+  "properties": {
+    "seeded": {
+      "type": "boolean",
+      "description": "True when the demo dataset was written by this call. False with reason ALREADY_SEEDED when the ledger already holds a seed.marker."
+    },
+    "reason": {
+      "enum": ["ALREADY_SEEDED"],
+      "description": "Why nothing was written. Present only when seeded is false."
+    },
+    "teams": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Teams in the demo dataset (3)."
+    },
+    "members": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Members in the demo dataset."
+    },
+    "tasks": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Tasks in the demo dataset."
+    },
+    "events": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Events appended by this call, including the final seed.marker."
+    }
+  },
+  "additionalProperties": false
+}
