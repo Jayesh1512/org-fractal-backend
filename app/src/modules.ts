@@ -19,6 +19,7 @@ const MODULE_DIRS = {
   ledgerQuery: "ledger-query-module",
   orgProject: "org-project-module",
   stats: "stats-module",
+  activityFeed: "activity-feed-module",
   taskMutate: "task-mutate-module",
 } as const;
 
@@ -46,18 +47,20 @@ export interface ModuleRegistry {
   ledgerQuery: ModuleSpec;
   orgProject: ModuleSpec;
   taskMutate: ModuleSpec;
+  activityFeed: ModuleSpec;
   /** Present only when the stats module dir has a valid manifest. */
   stats: ModuleSpec | null;
 }
 
 export async function loadRegistry(): Promise<ModuleRegistry> {
-  const [accessCheck, agentAuth, ledgerQuery, orgProject, stats, taskMutate] =
+  const [accessCheck, agentAuth, ledgerQuery, orgProject, stats, activityFeed, taskMutate] =
     await Promise.all([
       loadModule(MODULE_DIRS.accessCheck),
       loadModule(MODULE_DIRS.agentAuth),
       loadModule(MODULE_DIRS.ledgerQuery),
       loadModule(MODULE_DIRS.orgProject),
       loadModule(MODULE_DIRS.stats),
+      loadModule(MODULE_DIRS.activityFeed),
       loadModule(MODULE_DIRS.taskMutate),
     ]);
 
@@ -66,6 +69,7 @@ export async function loadRegistry(): Promise<ModuleRegistry> {
     ["agent-auth", agentAuth],
     ["ledger-query", ledgerQuery],
     ["org-project", orgProject],
+    ["activity-feed", activityFeed],
     ["task-mutate", taskMutate],
   ] as const) {
     if (spec === null) {
@@ -79,6 +83,7 @@ export async function loadRegistry(): Promise<ModuleRegistry> {
     ledgerQuery: ledgerQuery as ModuleSpec,
     orgProject: orgProject as ModuleSpec,
     taskMutate: taskMutate as ModuleSpec,
+    activityFeed: activityFeed as ModuleSpec,
     stats,
   };
 }

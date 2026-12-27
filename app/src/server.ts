@@ -58,6 +58,29 @@ app.get("/api/stats", async (_request, reply) => {
   return result.output;
 });
 
+app.get("/api/activity", async (request, reply) => {
+  // A non-integer limit is refused at the door; in-range work (clamping,
+  // the default 20, the cap at 200) is the module's contract, not ours.
+  const raw = (request.query as { limit?: string }).limit;
+  let limit: number | undefined;
+  if (raw !== undefined) {
+    limit = Number(raw);
+    if (!Number.isInteger(limit) || limit < 0) {
+      return reply.code(400).send({
+        error: {
+          code: "BAD_INPUT",
+          message: "limit must be a non-negative integer",
+        },
+      });
+    }
+  }
+  const result = await chain.getActivity(limit);
+  if (result.kind !== "ok") {
+    return reply.code(httpStatus(result)).send(errorBody(result));
+  }
+  return result.output;
+});
+
 app.post("/api/tasks", async (request, reply) => {
   // The module re-verifies the token inside; this is the second lock.
   const body = (request.body ?? {}) as Record<string, unknown>;

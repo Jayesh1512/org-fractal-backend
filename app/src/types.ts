@@ -56,3 +56,18 @@ export interface OrgStats {
   doneToday: number;
   doneTodayRatio: number;
 }
+
+/** One activity-feed row, from the activity-feed module's schemas. */
+export interface ActivityItem {
+  ts: string;
+  kind: string;
+  message: string;
+  member_id?: string;
+  team_id?: string;
+  task_id?: string;
+}
+
+/** The activity stream GET /api/activity returns. */
+export interface ActivityFeed {
+  items: ActivityItem[];
+}

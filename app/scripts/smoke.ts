@@ -216,6 +216,15 @@ async function main() {
     check("PATCHed task is done at progress 100 in the org", moduleTask?.status === "done" && moduleTask?.progress === 100, JSON.stringify(moduleTask));
     check("member dailyDone counts the task done today", memberAfter?.dailyDone === 1, `(dailyDone=${memberAfter?.dailyDone})`);
     check("member dailyGoal is now 3", memberAfter?.dailyGoal === 3, `(dailyGoal=${memberAfter?.dailyGoal})`);
+
+    // -- 6. the activity feed: ledger-query → activity-feed -------------------
+    const activity = await get("/api/activity");
+    const items = activity.body?.items ?? [];
+    check("GET /api/activity is 200 with items", activity.status === 200 && Array.isArray(items), JSON.stringify(activity.body).slice(0, 200));
+    check("activity includes the seeded task.assigned events", items.some((i: any) => i.kind === "task.assigned" && typeof i.message === "string" && i.message.includes("First smoke task")), JSON.stringify(items.slice(0, 3)));
+
+    const activityOne = await get("/api/activity?limit=1");
+    check("GET /api/activity?limit=1 returns exactly 1 item", activityOne.status === 200 && Array.isArray(activityOne.body?.items) && activityOne.body.items.length === 1, JSON.stringify(activityOne.body).slice(0, 200));
   } finally {
     // -- 5. kill the runtime -------------------------------------------------
     runtime.kill("SIGTERM");

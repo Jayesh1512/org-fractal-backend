@@ -7,7 +7,7 @@
  */
 import type { ModuleRegistry } from "./modules.js";
 import { runModule, type ModuleResult, type ModuleSpec } from "./runner.js";
-import type { Org, OrgStats } from "./types.js";
+import type { ActivityFeed, Org, OrgStats } from "./types.js";
 
 /** What the caller passed: ledger-query caps at 20000 facts. */
 const FACTS_LIMIT = 20_000;
@@ -90,5 +90,20 @@ export class ReadChain {
       today: today(),
     });
     return stats;
+  }
+
+  /** ledger-query → activity-feed. An empty ledger is an empty feed. */
+  async getActivity(limit?: number): Promise<ModuleResult<ActivityFeed>> {
+    const facts = await this.run<{ facts: unknown[]; last_seq: number }>(
+      this.registry.ledgerQuery,
+      { limit: FACTS_LIMIT },
+    );
+    if (facts.kind !== "ok") return facts as ModuleResult<ActivityFeed>;
+
+    // The module clamps out-of-range limits and defaults to 20; only a
+    // present limit is forwarded.
+    const input: Record<string, unknown> = { facts: facts.output.facts };
+    if (limit !== undefined) input.limit = limit;
+    return this.run<ActivityFeed>(this.registry.activityFeed, input);
   }
 }

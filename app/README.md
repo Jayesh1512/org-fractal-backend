@@ -34,6 +34,7 @@ npm run dev     # tsx src/server.ts
 | `GET /api/stats` | Same chain, then `stats`. Returns the header totals. |
 | `POST /api/tasks` | Body `{ member_id, title, priority?, due?, caller_token }`. Runs `agent-auth` `verify`, then `task-mutate` `assign_task`. Returns `{ task_id }`. |
 | `PATCH /api/tasks/:id` | Body `{ status?, progress?, caller_token }`. Runs `agent-auth` `verify`, then `task-mutate` `update_status` (a body with `status`; `progress_effective` is 100 for `done`) or `update_progress` (a body with `progress`). One op per call; `status` wins when both are present. |
+| `GET /api/activity` | `ledger-query` (limit 20000) → `activity-feed`, with the `limit` query param forwarded when present (default 20; the module clamps out-of-range values and caps at 200). Returns `{ items }`, newest first. An empty ledger is an empty feed, still 200. |
 | `POST /mcp` | The MCP server, JSON-RPC 2.0 over Streamable HTTP. See "The MCP server" below. |
 
 The runtime opens the door; the module decides again inside. That is the
