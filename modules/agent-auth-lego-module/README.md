@@ -47,14 +47,40 @@ JSON object per line. Nothing ever edits or removes a line. The path comes from
 `context.env.LEDGER_PATH` and defaults to `./data/ledger.jsonl` under the
 process cwd.
 
-The real agent-ledger Python SDK is not on PyPI, so this module ships with the
-JSON-file store. Swapping in the real SDK touches `src/adapters.py` only: it
-must satisfy `LedgerPort` in `src/ports.py` (`append(event)` and `events()`),
-and no other file changes.
+The module also ships a SECOND `LedgerPort` adapter on the real agent-ledger
+SDK, opt-in. It must satisfy `LedgerPort` in `src/ports.py`
+(`append(event)` and `events()`), and no other file changes.
 
 Event types this module writes: `team.registered`, `member.added`,
 `credential.issued`. It reads one more, `root.bootstrap`, written only by
 deploy tooling.
+
+### Optional agent-ledger SDK adapter
+
+The compforge/agent-ledger SDK (0.2.0, commit
+`60420820fe4a09fcd968538418ac1e2f74acd899`) ships as the second `LedgerPort`
+adapter, `AgentLedgerStore`, in the same `src/adapters.py`. The default
+stays stdlib-only; the SDK adapter is opt-in.
+
+- **Selection**: `context.env` `LEDGER_BACKEND=agentledger` selects the SDK
+  adapter over SQLite at `LEDGER_SQLITE_PATH` (default
+  `./data/ledger.sqlite`). Anything else, or a missing variable, keeps
+  `JsonlLedger`. Because the runner starts the module with exactly the
+  `context.env` allowlist as its process env, and `main.py` constructs the
+  ledger at one fixed site, the constructor reads `LEDGER_BACKEND` from the
+  process env; apps that hold the env dict call `adapters.make_ledger(env)`.
+- **Mapping**: one org event = one SDK Event on one dedicated lane; the
+  whole org event JSON is the Event payload; the Event type is
+  `lane.org.fractal/<type>` (the SDK requires its own subject prefix);
+  append uses the SDK's lane-local optimistic concurrency
+  (`expected_last_seq` = the lane head read in the same call); read =
+  `read_lane` from seq 0.
+- **Install**: `pip install -r requirements-agentledger.txt` from this
+  directory. Exact pins only; the default mode installs nothing and never
+  imports the SDK — the import is lazy, inside the adapter's methods.
+- **Tests**: `tests/test_ledger_adapters.py` runs the same append scenario
+  through both adapters and asserts equal reads. SDK-backed cases skip when
+  the SDK is absent; the suite is green in both modes.
 
 ## Run
 
