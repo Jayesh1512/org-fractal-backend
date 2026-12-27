@@ -7,20 +7,49 @@
   "description": "Registers teams, adds members with roles, issues and verifies MCP credentials.",
   "kind": "other",
   "command": ["python3", "src/main.py"],
+  "nondeterministic": true,
   "ops": {
     "run": {
       "inputSchema": "./schemas/run.input.json",
       "outputSchema": "./schemas/run.output.json",
-      "description": "Registers teams, adds members with roles, issues and verifies MCP credentials.",
+      "description": "Ping and self-description. Echoes the given callId and returns ok.",
+      "idempotent": true,
+      "exampleInput": { "callId": "ping-1" }
+    },
+    "register_team": {
+      "inputSchema": "./schemas/register_team.input.json",
+      "outputSchema": "./schemas/register_team.output.json",
+      "description": "Register a team by name. Caller token must verify as admin. Appends team.registered.",
       "idempotent": false,
-      "exampleInput": {}
+      "exampleInput": { "caller_token": "<admin token>", "name": "Platform", "tagline": "Builds the runtime" }
+    },
+    "add_member": {
+      "inputSchema": "./schemas/add_member.input.json",
+      "outputSchema": "./schemas/add_member.output.json",
+      "description": "Add a person or agent to an existing team with a role. Appends member.added.",
+      "idempotent": false,
+      "exampleInput": { "caller_token": "<admin token>", "team_id": "team_x", "name": "Sourcer", "type": "agent", "role": "worker" }
+    },
+    "issue_credential": {
+      "inputSchema": "./schemas/issue_credential.input.json",
+      "outputSchema": "./schemas/issue_credential.output.json",
+      "description": "Issue or rotate an MCP credential for an agent member. The raw token is shown once; the ledger keeps only its SHA-256 hash. A second issue rotates and revokes the old token. Appends credential.issued.",
+      "idempotent": false,
+      "exampleInput": { "caller_token": "<admin token>", "member_id": "mem_x" }
+    },
+    "verify": {
+      "inputSchema": "./schemas/verify.input.json",
+      "outputSchema": "./schemas/verify.output.json",
+      "description": "Check a raw token against the ledger. Returns the member identity and role, or AUTH_FAILED.",
+      "idempotent": true,
+      "exampleInput": { "token": "<raw credential token>" }
     }
   },
   "kindConsumes": [],
   "kindProduces": [],
   "effects": {
-    "reads": [],
-    "writes": [],
+    "reads": ["db:agent-ledger"],
+    "writes": ["db:agent-ledger"],
     "destructive": false
   },
   "limits": {
@@ -28,6 +57,6 @@
     "maxInputBytes": 1048576,
     "maxOutputBytes": 16777216
   },
-  "author": "",
+  "author": "jayesh",
   "license": "MIT"
 }

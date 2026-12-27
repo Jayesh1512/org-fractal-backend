@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "orgmap.agent-auth register_team input",
+  "type": "object",
+  "required": ["caller_token", "name"],
+  "properties": {
+    "caller_token": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Token of an admin credential. The ledger decides the role, never the caller."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Team name. Unique across the ledger."
+    },
+    "tagline": {
+      "type": "string",
+      "maxLength": 500,
+      "description": "Optional one-line description of the team."
+    }
+  },
+  "additionalProperties": false
+}

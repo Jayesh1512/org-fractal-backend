@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "orgmap.agent-auth verify output",
+  "type": "object",
+  "required": ["member_id", "team_id", "role"],
+  "properties": {
+    "member_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Member the token belongs to, or the bootstrap admin id for the root token."
+    },
+    "team_id": {
+      "type": ["string", "null"],
+      "description": "Team of the member. Null for the bootstrap root admin, who belongs to no team."
+    },
+    "role": {
+      "enum": ["worker", "lead", "monitor", "admin"]
+    }
+  },
+  "additionalProperties": false
+}

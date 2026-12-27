@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "orgmap.agent-auth add_member input",
+  "type": "object",
+  "required": ["caller_token", "team_id", "name", "type", "role"],
+  "properties": {
+    "caller_token": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Token of an admin credential."
+    },
+    "team_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Team the member joins. Must exist."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Display name of the member."
+    },
+    "type": {
+      "enum": ["person", "agent"],
+      "description": "person for humans, agent for programs that get MCP credentials."
+    },
+    "role": {
+      "enum": ["worker", "lead", "monitor"],
+      "description": "Role inside the team. Admin rights come only from the bootstrap root or a later credential chain."
+    }
+  },
+  "additionalProperties": false
+}

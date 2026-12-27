@@ -2,9 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "orgmap.agent-auth run output",
   "type": "object",
-  "required": ["ok"],
+  "required": ["ok", "echoed"],
   "properties": {
-    "ok": { "type": "boolean" }
+    "ok": { "type": "boolean" },
+    "echoed": { "type": "string" }
   },
   "additionalProperties": false
 }

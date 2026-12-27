@@ -2,6 +2,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "orgmap.agent-auth run input",
   "type": "object",
-  "properties": {},
+  "properties": {
+    "callId": {
+      "type": "string",
+      "description": "Optional ping payload. Echoed back in output.echoed."
+    }
+  },
   "additionalProperties": false
 }

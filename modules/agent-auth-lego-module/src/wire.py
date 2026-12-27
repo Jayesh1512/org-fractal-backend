@@ -12,21 +12,216 @@ from __future__ import annotations
 import json as _json
 from typing import Any, Dict, List, Literal, TypedDict, Union
 
+class Add_memberInput(TypedDict, total=True):
+    """add_member input."""
+    caller_token: str
+    name: str
+    role: Literal['worker', 'lead', 'monitor']
+    team_id: str
+    type: Literal['person', 'agent']
+
+class Add_memberOutput(TypedDict, total=True):
+    """add_member output."""
+    member_id: str
+
+class Issue_credentialInput(TypedDict, total=True):
+    """issue_credential input."""
+    caller_token: str
+    member_id: str
+
+class Issue_credentialOutput(TypedDict, total=True):
+    """issue_credential output."""
+    token: str
+
+class Register_teamInput(TypedDict, total=False):
+    """register_team input."""
+    caller_token: str
+    name: str
+    tagline: str  # optional
+
+class Register_teamOutput(TypedDict, total=True):
+    """register_team output."""
+    team_id: str
+
 class RunInput(TypedDict, total=False):
     """run input."""
-    pass
+    callId: str  # optional
 
 class RunOutput(TypedDict, total=True):
     """run output."""
+    echoed: str
     ok: bool
+
+class VerifyInput(TypedDict, total=True):
+    """verify input."""
+    token: str
+
+class VerifyOutput(TypedDict, total=True):
+    """verify output."""
+    member_id: str
+    role: Literal['worker', 'lead', 'monitor', 'admin']
+    team_id: Union[str, None]
 
 SCHEMAS: Dict[str, Dict[str, Any]] = _json.loads(r"""
 {
+    "add_member": {
+        "input": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+                "caller_token": {
+                    "description": "Token of an admin credential.",
+                    "minLength": 1,
+                    "type": "string"
+                },
+                "name": {
+                    "description": "Display name of the member.",
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                },
+                "role": {
+                    "description": "Role inside the team. Admin rights come only from the bootstrap root or a later credential chain.",
+                    "enum": [
+                        "worker",
+                        "lead",
+                        "monitor"
+                    ]
+                },
+                "team_id": {
+                    "description": "Team the member joins. Must exist.",
+                    "minLength": 1,
+                    "type": "string"
+                },
+                "type": {
+                    "description": "person for humans, agent for programs that get MCP credentials.",
+                    "enum": [
+                        "person",
+                        "agent"
+                    ]
+                }
+            },
+            "required": [
+                "caller_token",
+                "team_id",
+                "name",
+                "type",
+                "role"
+            ],
+            "title": "orgmap.agent-auth add_member input",
+            "type": "object"
+        },
+        "output": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+                "member_id": {
+                    "minLength": 1,
+                    "type": "string"
+                }
+            },
+            "required": [
+                "member_id"
+            ],
+            "title": "orgmap.agent-auth add_member output",
+            "type": "object"
+        }
+    },
+    "issue_credential": {
+        "input": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+                "caller_token": {
+                    "description": "Token of an admin credential. Recorded as the parent of the new credential.",
+                    "minLength": 1,
+                    "type": "string"
+                },
+                "member_id": {
+                    "description": "Member the credential belongs to. Must be of type agent.",
+                    "minLength": 1,
+                    "type": "string"
+                }
+            },
+            "required": [
+                "caller_token",
+                "member_id"
+            ],
+            "title": "orgmap.agent-auth issue_credential input",
+            "type": "object"
+        },
+        "output": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+                "token": {
+                    "description": "The raw credential token. Shown once; the ledger stores only its SHA-256 hash.",
+                    "minLength": 1,
+                    "type": "string"
+                }
+            },
+            "required": [
+                "token"
+            ],
+            "title": "orgmap.agent-auth issue_credential output",
+            "type": "object"
+        }
+    },
+    "register_team": {
+        "input": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+                "caller_token": {
+                    "description": "Token of an admin credential. The ledger decides the role, never the caller.",
+                    "minLength": 1,
+                    "type": "string"
+                },
+                "name": {
+                    "description": "Team name. Unique across the ledger.",
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                },
+                "tagline": {
+                    "description": "Optional one-line description of the team.",
+                    "maxLength": 500,
+                    "type": "string"
+                }
+            },
+            "required": [
+                "caller_token",
+                "name"
+            ],
+            "title": "orgmap.agent-auth register_team input",
+            "type": "object"
+        },
+        "output": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+                "team_id": {
+                    "minLength": 1,
+                    "type": "string"
+                }
+            },
+            "required": [
+                "team_id"
+            ],
+            "title": "orgmap.agent-auth register_team output",
+            "type": "object"
+        }
+    },
     "run": {
         "input": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "additionalProperties": false,
-            "properties": {},
+            "properties": {
+                "callId": {
+                    "description": "Optional ping payload. Echoed back in output.echoed.",
+                    "type": "string"
+                }
+            },
             "title": "orgmap.agent-auth run input",
             "type": "object"
         },
@@ -34,14 +229,69 @@ SCHEMAS: Dict[str, Dict[str, Any]] = _json.loads(r"""
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "additionalProperties": false,
             "properties": {
+                "echoed": {
+                    "type": "string"
+                },
                 "ok": {
                     "type": "boolean"
                 }
             },
             "required": [
-                "ok"
+                "ok",
+                "echoed"
             ],
             "title": "orgmap.agent-auth run output",
+            "type": "object"
+        }
+    },
+    "verify": {
+        "input": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+                "token": {
+                    "description": "Raw credential token to check against the ledger.",
+                    "minLength": 1,
+                    "type": "string"
+                }
+            },
+            "required": [
+                "token"
+            ],
+            "title": "orgmap.agent-auth verify input",
+            "type": "object"
+        },
+        "output": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+                "member_id": {
+                    "description": "Member the token belongs to, or the bootstrap admin id for the root token.",
+                    "minLength": 1,
+                    "type": "string"
+                },
+                "role": {
+                    "enum": [
+                        "worker",
+                        "lead",
+                        "monitor",
+                        "admin"
+                    ]
+                },
+                "team_id": {
+                    "description": "Team of the member. Null for the bootstrap root admin, who belongs to no team.",
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                }
+            },
+            "required": [
+                "member_id",
+                "team_id",
+                "role"
+            ],
+            "title": "orgmap.agent-auth verify output",
             "type": "object"
         }
     }

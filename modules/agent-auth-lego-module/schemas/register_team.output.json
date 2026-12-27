@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "orgmap.agent-auth register_team output",
+  "type": "object",
+  "required": ["team_id"],
+  "properties": {
+    "team_id": { "type": "string", "minLength": 1 }
+  },
+  "additionalProperties": false
+}
