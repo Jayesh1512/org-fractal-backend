@@ -12,11 +12,11 @@ from __future__ import annotations
 import json
 import sys
 
-from adapters import SystemClock
+from adapters import HashPalette
 from errors import LegoError, UsageError
 from log import Logger
-from service import TaskService
-from wire import RunInput, validate_input, validate_output
+from service import OrgProjectService
+from wire import validate_input, validate_output
 
 MODULE_ID = "orgmap.org-project"
 CONTRACT = "1.0"
@@ -42,7 +42,7 @@ def error_envelope(call_id: str, err: LegoError) -> dict:
 
 
 def main() -> int:
-    raw = sys.stdin.read()
+    raw = sys.stdin.read()  # to EOF: a big request arrives in several chunks
     try:
         req = json.loads(raw) if raw.strip() else {}
     except json.JSONDecodeError as e:
@@ -73,7 +73,7 @@ def main() -> int:
         return emit(error_envelope(call_id, err), 2)
 
     op = req.get("op", "run")
-    if op != "run":
+    if op not in HANDLERS:
         err = UsageError("UNKNOWN_OP", f"no such op: {op!r}")
         log.warn("unknown op requested", op=op)
         return emit(error_envelope(call_id, err), 2)
@@ -95,19 +95,18 @@ def main() -> int:
         return emit(error_envelope(call_id, err), 2)
 
     # Construct the adapters at the edge and inject them. This is the only place
-    # that decides which concrete implementation the domain gets.
-    service = TaskService(clock=SystemClock(), log=log)
-
-    typed: RunInput = payload  # type: ignore[assignment]
+    # that decides which concrete implementation the domain gets. There is only
+    # one: the module is pure, so no ledger, clock or id adapters exist here.
+    service = OrgProjectService(palette=HashPalette(), log=log)
 
     try:
-        output = service.run(typed)
+        output = HANDLERS[op](service, payload)
     except UsageError as err:
         log.warn("usage error", code=err.code, message=err.message)
         return emit(error_envelope(call_id, err), 2)
     except LegoError as err:
         # Errors are data: the module handled this, so exit 1 and say so.
-        log.error("run failed", code=err.code, message=err.message,
+        log.error("op failed", code=err.code, message=err.message,
                   retryable=err.retryable)
         return emit(error_envelope(call_id, err), 1)
     except Exception as err:  # noqa: BLE001 - the boundary must not leak a traceback
@@ -131,6 +130,13 @@ def main() -> int:
         "status": "ok",
         "output": output,
     }, 0)
+
+
+# One method per declared op. Op names are permanent; add a new op by adding a
+# method to OrgProjectService and one entry here plus its schemas.
+HANDLERS = {
+    "run": OrgProjectService.run,
+}
 
 
 if __name__ == "__main__":
