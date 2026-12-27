@@ -61,11 +61,24 @@ def query(payload: dict, ledger_path: str, call_id: str = "rt-1") -> tuple[int, 
 class RoundTripWithAgentAuth(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # agent-auth's src is a flat module: service.py does "from ports import
+        # ...", which would resolve against THIS module's src if both are
+        # importable. Load the sibling with its src first on sys.path, then
+        # purge the shared module names so no other test sees them.
+        import hashlib  # noqa: F401  (used below)
+        shared = ("adapters", "ports", "service", "log", "errors")
+        saved = {k: sys.modules.pop(k) for k in shared if k in sys.modules}
         sys.path.insert(0, SIBLING_SRC)
-        from adapters import (JsonlLedger, SecretIds, SecretTokens,
-                              SystemClock)
-        from log import NullLogger
-        from service import AgentAuthService
+        try:
+            from adapters import (JsonlLedger, SecretIds, SecretTokens,
+                                  SystemClock)
+            from log import NullLogger
+            from service import AgentAuthService
+        finally:
+            sys.path.remove(SIBLING_SRC)
+            for name in shared:
+                sys.modules.pop(name, None)
+            sys.modules.update(saved)
 
         cls._tmp = tempfile.TemporaryDirectory(prefix="ledger-query-roundtrip-")
         cls.ledger_path = os.path.join(cls._tmp.name, "ledger.jsonl")
