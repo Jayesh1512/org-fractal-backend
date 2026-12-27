@@ -25,6 +25,8 @@ npm run dev     # tsx src/server.ts
 | `PORT` | `8080` | HTTP port the server listens on. |
 | `LEDGER_PATH` | `./data/ledger.jsonl` | Path of the append-only ledger. Relative to the repo root. Passed to modules only, never opened by the runtime itself. |
 | `REQUIRE_AUTH` | unset | `"true"` makes the Bearer header required on the browser read endpoints (401 without a valid token) and scopes every read by the verified role. Unset keeps anonymous full reads — a deployment choice, see "Read scoping" below. |
+| `AGENTINTERCOM_URL` | unset | Base URL of the agentintercom bus, forwarded to modules through the env allowlist (the same optional pattern as `LEDGER_BACKEND`). Optional: without it the MCP messaging tools answer `MESSAGING_UNAVAILABLE` (see "The messaging tools"). |
+| `AGENTINTERCOM_TOKEN` | unset | Bearer token the agent-send bus adapter presents to agentintercom. Same optionality as `AGENTINTERCOM_URL`. |
 
 ## Endpoints
 
@@ -171,6 +173,50 @@ when denied. Ids only — never tokens, never names.
 | `read_my_kpis` | read `own` | `ledger-query` → `kpi-eval` with the caller's member scope and the default KPI set below. Returns `{ member_id, team_id, role, results }`, one row per KPI with `value`, `target`, `met`, `attainment`. |
 | `report_outcome` | write `own` | `task-mutate` `update_status` (a body with `status`; `progress_effective` is 100 for `done`) or `update_progress` (a body with `progress`) on the given `task_id`. The module re-verifies and scopes the write: a worker cannot report on another member's task — that is `FORBIDDEN_ROLE`, HTTP `403`. |
 | `read_team_status` | read `team` for a lead, read `all` for monitor/admin | `ledger-query` → `org-project`; returns the full Org. A worker passes neither gate and is refused with `403`. |
+| `send_message` | the messaging matrix: any role within its own team, lead/admin across teams (see "The messaging tools") | `agent-send` `send_message` with the caller's token. The body rides the bus only; the ledger gets `message.sent` — ids and subject, never the body. Returns `{ message_id, delivered }`. |
+| `read_inbox` | verify only — the caller's own inbox | `agent-send` `read_inbox`: reserve and commit on the bus, `wait_ms` passed through (default 0). One row per message; appends `message.delivered` per message. The caller needs a registered bus identity, else `BUS_IDENTITY_MISSING`. |
+| `register_agent` | lead/admin (`agentRegistrationGate` in `src/scope.ts`) | `agent-send` `register_agent`: appends `message.agent_registered`, mapping the caller's member id to its `agentintercom_agent_id`. Returns `{ member_id, agentintercom_agent_id, registered }`. |
+
+### The messaging tools
+
+`send_message`, `read_inbox` and `register_agent` wire the agent-send
+module (`orgmap.agent-send`) to the MCP door. They need a running
+agentintercom: `AGENTINTERCOM_URL` and `AGENTINTERCOM_TOKEN` in the
+runtime's env. The bus is optional — a deployment without it still lists
+the tools (their descriptions say so), and every call degrades cleanly to
+a `200` tool error:
+
+```
+MESSAGING_UNAVAILABLE: agent-to-agent messaging needs the agent-send
+module and a running agentintercom (AGENTINTERCOM_URL, AGENTINTERCOM_TOKEN)
+```
+
+The steps are the same three, in order:
+
+1. `verify` — agent-auth, like every tool.
+2. `gate` — the **messaging rule matrix, not the task matrix**. The decision
+   does not go through the access-check module: its op contract (action
+   read/write/admin at scope own/team/all) cannot say "any role within its
+   own team" — `write/own` refuses monitors, `read/team` refuses workers,
+   `admin` is admin-only. It is a small pure helper in `src/scope.ts`
+   instead, same shape as a gate decision:
+   - `messagingGate` — any role messages within its own team; lead and
+     admin across teams. An unknown recipient defers to the module, so its
+     `MEMBER_NOT_FOUND` stays reachable (the module checks existence
+     before authorization; the gate refuses only a recipient it can see is
+     on another team).
+   - `agentRegistrationGate` — `register_agent` is lead or admin.
+     access-check's action `admin` does not fit: it is admin-only.
+   The module re-checks the same matrix inside; that is the second lock.
+3. `the work` — the agent-send op with the caller's token. The module
+   talks to the bus and appends the ledger event. The message body rides
+   the bus only; the ledger records that a message happened.
+
+Error mapping, on top of the shared table below: the module's
+`FORBIDDEN_ROLE` is `403`. `MEMBER_NOT_FOUND` and the `BUS_*` family are
+tool errors — `200`, `isError: true`, the code in the message — because
+the tool ran and failed. `BUS_UNAVAILABLE` is retryable;
+`BUS_IDENTITY_MISSING` is not: run `register_agent` first.
 
 ### The default KPI set
 
@@ -195,7 +241,8 @@ missing"), so the tool ships its own definitions:
 | `BAD_INPUT` / invalid tool arguments | `400` | error `-32602` |
 | unknown method or tool | `400` | error `-32601` / `-32602` |
 | module crash | `500` | error `-32603` |
-| the tool ran and failed (e.g. `TASK_NOT_FOUND`) | `200` | result with `isError: true` |
+| the tool ran and failed (e.g. `TASK_NOT_FOUND`, `MEMBER_NOT_FOUND`, the `BUS_*` family) | `200` | result with `isError: true` |
+| messaging unavailable (`MESSAGING_UNAVAILABLE`: no agent-send module or no bus env) | `200` | result with `isError: true` |
 | success | `200` | result with `structuredContent` and `isError: false` |
 
 ## The module runner
@@ -233,8 +280,10 @@ surfaced as `500` with that code.
 ```sh
 npm run test:runner   # kill-path (504) and crash (500) against fixture modules in test/fixtures
 npm run test:scope    # unit tests for the pure read-scoping functions in src/scope.ts
-npm run test:mcp      # MCP over HTTP: initialize, tools/list, all four tools,
-                      # the gate refusals, minted tokens via agent-auth
+npm run test:mcp      # MCP over HTTP: initialize, tools/list, all seven
+                      # tools, the gate refusals, the fixture agentintercom
+                      # bus, the messaging error paths, minted tokens via
+                      # agent-auth
 npm run test:http     # the browser door: the seed endpoint (401/403, admin
                       # happy path, ALREADY_SEEDED) and REQUIRE_AUTH read
                       # scoping (worker/lead/monitor, 401s, anonymous baseline)
