@@ -1,0 +1,26 @@
+{
+  "name": "org-fractal-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Thin Fastify runtime that composes org-fractal lego modules. It spawns modules per call; it never imports them.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "dev": "tsx src/server.ts",
+    "smoke": "tsx scripts/smoke.ts",
+    "test:runner": "tsx scripts/runner.tests.ts"
+  },
+  "dependencies": {
+    "@fastify/cors": "11.4.3",
+    "fastify": "5.12.10"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3"
+  }
+}
