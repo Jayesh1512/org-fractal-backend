@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "orgmap.kpi-eval run output",
+  "type": "object",
+  "required": ["results"],
+  "properties": {
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kpi_id", "metric", "value", "target", "met", "attainment"],
+        "properties": {
+          "kpi_id": {
+            "type": "string",
+            "description": "Echo of the KPI definition's kpi_id."
+          },
+          "metric": {
+            "type": "string",
+            "description": "Echo of the KPI definition's metric."
+          },
+          "value": {
+            "type": "number",
+            "minimum": 0,
+            "description": "The computed metric for the scope: a task count for tasks_done_in_window, a ratio 0..1 for daily_completion_ratio and blocked_ratio, a mean 0..100 for avg_progress. Ratios and means are rounded to 4 decimals. 0 when nothing is in scope."
+          },
+          "target": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Echo of the KPI definition's target."
+          },
+          "met": {
+            "type": "boolean",
+            "description": "value >= target, compared before any clamping."
+          },
+          "attainment": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "value/target clamped to 0..1 and rounded to 4 decimals; 1 when the target is 0, since nothing is missing."
+          }
+        },
+        "additionalProperties": false
+      },
+      "description": "One row per KPI definition, in the order the definitions were given."
+    }
+  },
+  "additionalProperties": false
+}

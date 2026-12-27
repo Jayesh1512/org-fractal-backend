@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "orgmap.kpi-eval run input",
+  "type": "object",
+  "required": ["facts", "kpis", "today"],
+  "properties": {
+    "facts": {
+      "description": "Ledger outcome events, oldest first, exactly as the caller read them: { ts, type, ... }. The module folds the task-bearing subset (team.registered, member.added, task.assigned, task.status_changed, task.progress_changed) with org-project's rules; everything else is skipped. The shape is checked defensively in the service so malformed facts come back as BAD_INPUT with exit 1, never a crash."
+    },
+    "kpis": {
+      "description": "The KPI definitions to evaluate: [ { kpi_id, name, metric, target, window_days } ]. metric is one of tasks_done_in_window, daily_completion_ratio, blocked_ratio, avg_progress; anything else is BAD_INPUT. Checked field by field in the service."
+    },
+    "member_id": {
+      "description": "Evaluate for this member: only the tasks the member owns are in scope. Exactly one of member_id and team_id is required; when both are given the member wins as the narrower scope."
+    },
+    "team_id": {
+      "description": "Evaluate for this team: every task owned by a member of the team is in scope, aggregated across members. Exactly one of member_id and team_id is required."
+    },
+    "today": {
+      "description": "The caller's date as 'YYYY-MM-DD'. Bounds every window and the daily ratio; the module itself never reads a clock and stays deterministic. Must parse as a date."
+    }
+  },
+  "additionalProperties": false
+}
