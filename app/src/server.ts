@@ -6,10 +6,12 @@ import Fastify from "fastify";
 import { loadConfig } from "./config.js";
 import { loadRegistry } from "./modules.js";
 import { errorBody, httpStatus, ReadChain } from "./read-chain.js";
+import { WriteChain, writeHttpStatus } from "./write-chain.js";
 
 const config = loadConfig();
 const registry = await loadRegistry();
 const chain = new ReadChain(registry, config.ledgerPath);
+const writes = new WriteChain(registry, config.ledgerPath);
 
 const app = Fastify({
   logger: true,
@@ -47,6 +49,26 @@ app.get("/api/stats", async (_request, reply) => {
   }
   if (result.kind !== "ok") {
     return reply.code(httpStatus(result)).send(errorBody(result));
+  }
+  return result.output;
+});
+
+app.post("/api/tasks", async (request, reply) => {
+  // The module re-verifies the token inside; this is the second lock.
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const result = await writes.createTask(body);
+  if (result.kind !== "ok") {
+    return reply.code(writeHttpStatus(result)).send(errorBody(result));
+  }
+  return result.output;
+});
+
+app.patch("/api/tasks/:id", async (request, reply) => {
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const { id } = request.params as { id: string };
+  const result = await writes.patchTask(id, body);
+  if (result.kind !== "ok") {
+    return reply.code(writeHttpStatus(result)).send(errorBody(result));
   }
   return result.output;
 });

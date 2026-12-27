@@ -18,6 +18,7 @@ const MODULE_DIRS = {
   ledgerQuery: "ledger-query-module",
   orgProject: "org-project-module",
   stats: "stats-module",
+  taskMutate: "task-mutate-module",
 } as const;
 
 export { REPO_ROOT };
@@ -42,22 +43,26 @@ export interface ModuleRegistry {
   agentAuth: ModuleSpec;
   ledgerQuery: ModuleSpec;
   orgProject: ModuleSpec;
+  taskMutate: ModuleSpec;
   /** Present only when the stats module dir has a valid manifest. */
   stats: ModuleSpec | null;
 }
 
 export async function loadRegistry(): Promise<ModuleRegistry> {
-  const [agentAuth, ledgerQuery, orgProject, stats] = await Promise.all([
-    loadModule(MODULE_DIRS.agentAuth),
-    loadModule(MODULE_DIRS.ledgerQuery),
-    loadModule(MODULE_DIRS.orgProject),
-    loadModule(MODULE_DIRS.stats),
-  ]);
+  const [agentAuth, ledgerQuery, orgProject, stats, taskMutate] =
+    await Promise.all([
+      loadModule(MODULE_DIRS.agentAuth),
+      loadModule(MODULE_DIRS.ledgerQuery),
+      loadModule(MODULE_DIRS.orgProject),
+      loadModule(MODULE_DIRS.stats),
+      loadModule(MODULE_DIRS.taskMutate),
+    ]);
 
   for (const [name, spec] of [
     ["agent-auth", agentAuth],
     ["ledger-query", ledgerQuery],
     ["org-project", orgProject],
+    ["task-mutate", taskMutate],
   ] as const) {
     if (spec === null) {
       throw new Error(`required module ${name} is missing or has no lego.json`);
@@ -68,6 +73,7 @@ export async function loadRegistry(): Promise<ModuleRegistry> {
     agentAuth: agentAuth as ModuleSpec,
     ledgerQuery: ledgerQuery as ModuleSpec,
     orgProject: orgProject as ModuleSpec,
+    taskMutate: taskMutate as ModuleSpec,
     stats,
   };
 }

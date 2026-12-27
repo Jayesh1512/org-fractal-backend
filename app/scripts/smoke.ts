@@ -6,13 +6,15 @@
  * 2. Registers a team "Smoke Team" with one agent member by spawning the
  *    agent-auth module exactly like its own tests do: one JSON request
  *    envelope on stdin, one response envelope on stdout.
- * 3. Appends two task.assigned events to the ledger directly: no task module
- *    exists yet (task-mutate is a later phase), so the smoke test plays the
- *    part the ledger's writer would.
- * 4. Starts the runtime on a scratch port and calls /api/health, /api/org
- *    and /api/stats.
- * 5. Asserts the org contains the team, the member and the right task
- *    counts, then kills the runtime.
+ * 3. Appends two task.assigned events to the ledger directly, the way any
+ *    ledger writer would, so the read path is tested independently of the
+ *    write path.
+ * 4. Starts the runtime on a scratch port and calls /api/health, /api/org and
+ *    /api/stats, then POST /api/tasks (task-mutate assign_task through the
+ *    runtime) and PATCH /api/tasks/:id (update_status through the runtime).
+ * 5. Asserts the org contains the team, the member, the right task counts,
+ *    that the module-assigned task is done with dailyDone 1, then kills the
+ *    runtime.
  */
 import { spawn } from "node:child_process";
 import { mkdtemp, open } from "node:fs/promises";
@@ -23,6 +25,8 @@ import { fileURLToPath } from "node:url";
 const REPO_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const AUTH_DIR = path.join(REPO_ROOT, "modules", "agent-auth-lego-module");
 const AUTH_ID = "orgmap.agent-auth";
+const TASK_DIR = path.join(REPO_ROOT, "modules", "task-mutate-module");
+const TASK_ID = "orgmap.task-mutate";
 const PORT = 8177 + Math.floor(Math.random() * 100);
 
 function check(label: string, condition: boolean, detail = "") {
@@ -34,19 +38,25 @@ function check(label: string, condition: boolean, detail = "") {
   }
 }
 
-/** One contract invocation of the agent-auth module, as its tests do it. */
-function authCall(op: string, payload: Record<string, unknown>, ledger: string): Promise<Record<string, unknown>> {
+/** One contract invocation of a lego module, as the runtime does it. */
+function moduleCall(
+  dir: string,
+  moduleId: string,
+  op: string,
+  payload: Record<string, unknown>,
+  ledger: string,
+): Promise<Record<string, unknown>> {
   const request = {
     contract: "1.0",
     callId: `smoke-${op}-${Math.random().toString(36).slice(2, 8)}`,
-    moduleId: AUTH_ID,
+    moduleId,
     op,
     input: payload,
-    context: { cwd: AUTH_DIR, env: { LEDGER_PATH: ledger } },
+    context: { cwd: dir, env: { LEDGER_PATH: ledger } },
   };
   return new Promise((resolve, reject) => {
-    const child = spawn("python3", [path.join(AUTH_DIR, "src", "main.py")], {
-      cwd: AUTH_DIR,
+    const child = spawn("python3", [path.join(dir, "src", "main.py")], {
+      cwd: dir,
       stdio: ["pipe", "pipe", "pipe"],
       env: { LEDGER_PATH: ledger },
     });
@@ -54,17 +64,22 @@ function authCall(op: string, payload: Record<string, unknown>, ledger: string):
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (c: string) => { out += c; });
     child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (c: string) => process.stderr.write(`[agent-auth] ${c}`));
+    child.stderr.on("data", (c: string) => process.stderr.write(`[${moduleId}] ${c}`));
     child.on("close", () => {
       try {
         resolve(JSON.parse(out) as Record<string, unknown>);
       } catch (err) {
-        reject(new Error(`agent-auth ${op}: no envelope: ${out.slice(0, 200)}`));
+        reject(new Error(`${moduleId} ${op}: no envelope: ${out.slice(0, 200)}`));
       }
     });
     child.on("error", reject);
     child.stdin.end(JSON.stringify(request), "utf8");
   });
+}
+
+/** One contract invocation of the agent-auth module, as its tests do it. */
+function authCall(op: string, payload: Record<string, unknown>, ledger: string) {
+  return moduleCall(AUTH_DIR, AUTH_ID, op, payload, ledger);
 }
 
 async function appendEvent(ledger: string, event: Record<string, unknown>) {
@@ -88,6 +103,19 @@ function startRuntime(ledger: string) {
 
 async function get(endpoint: string): Promise<{ status: number; body: any }> {
   const res = await fetch(`http://127.0.0.1:${PORT}${endpoint}`);
+  return { status: res.status, body: await res.json() };
+}
+
+async function send(
+  method: "POST" | "PATCH",
+  endpoint: string,
+  payload: Record<string, unknown>,
+): Promise<{ status: number; body: any }> {
+  const res = await fetch(`http://127.0.0.1:${PORT}${endpoint}`, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  });
   return { status: res.status, body: await res.json() };
 }
 
@@ -118,7 +146,8 @@ async function main() {
   check("add_member ok", member.status === "ok", `(status=${member.status})`);
   const memberId = (member.output as any).member_id;
 
-  // -- 3. two tasks, appended the way the future task-mutate module will ----
+  // -- 3. two tasks, appended directly: the read path must not depend on
+  // --    the write path. The third task below goes through task-mutate.
   await appendEvent(ledger, {
     ts: new Date().toISOString(), type: "task.assigned", task_id: "task_smoke_1",
     member_id: memberId, title: "First smoke task", priority: "high",
@@ -160,6 +189,33 @@ async function main() {
     check("stats count 1 agent", stats.body?.agents === 1, `(agents=${stats.body?.agents})`);
     check("stats count 2 tasks", stats.body?.totalTasks === 2, `(totalTasks=${stats.body?.totalTasks})`);
     check("stats running 0 doneToday 0", stats.body?.running === 0 && stats.body?.doneToday === 0);
+
+    // -- 5. the write path: POST and PATCH run task-mutate --------------------
+    const created = await send("POST", "/api/tasks", {
+      caller_token: rootToken, member_id: memberId,
+      title: "Module-assigned task", priority: "high",
+    });
+    check("POST /api/tasks is 200 with a task_id", created.status === 200 && typeof created.body?.task_id === "string", JSON.stringify(created.body).slice(0, 200));
+    const taskId = created.body?.task_id as string;
+
+    const patched = await send("PATCH", `/api/tasks/${taskId}`, {
+      caller_token: rootToken, status: "done",
+    });
+    check("PATCH /api/tasks/:id is 200, done at progress_effective 100", patched.status === 200 && patched.body?.status === "done" && patched.body?.progress_effective === 100, JSON.stringify(patched.body).slice(0, 200));
+
+    const denied = await send("PATCH", `/api/tasks/${taskId}`, {
+      caller_token: "not-a-token", status: "todo",
+    });
+    check("PATCH with an unknown token is 401", denied.status === 401, `(status=${denied.status})`);
+
+    const orgAfter = await get("/api/org");
+    const memberAfter = (orgAfter.body?.teams ?? [])
+      .flatMap((t: any) => t.members ?? [])
+      .find((m: any) => m.id === memberId);
+    const moduleTask = memberAfter?.tasks?.find((t: any) => t.id === taskId);
+    check("PATCHed task is done at progress 100 in the org", moduleTask?.status === "done" && moduleTask?.progress === 100, JSON.stringify(moduleTask));
+    check("member dailyDone counts the task done today", memberAfter?.dailyDone === 1, `(dailyDone=${memberAfter?.dailyDone})`);
+    check("member dailyGoal is now 3", memberAfter?.dailyGoal === 3, `(dailyGoal=${memberAfter?.dailyGoal})`);
   } finally {
     // -- 5. kill the runtime -------------------------------------------------
     runtime.kill("SIGTERM");
