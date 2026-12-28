@@ -130,6 +130,15 @@ class MessageFormTest(unittest.TestCase):
             "member_id": "mem_ravi", "team_id": "team_outbound",
         }])
 
+    def test_member_removed(self):
+        items = render([ev("2026-12-27T08:03:00.000Z", "member.removed",
+                           member_id="mem_gone", team_id="team_x", name="Gone")])
+        self.assertEqual(items, [{
+            "ts": "2026-12-27T08:03:00.000Z", "kind": "member.removed",
+            "message": "Gone left team team_x",
+            "member_id": "mem_gone", "team_id": "team_x",
+        }])
+
     def test_task_assigned(self):
         items = render([ev("2026-12-27T08:10:00.000Z", "task.assigned",
                            task_id="task_1", member_id="mem_ravi",

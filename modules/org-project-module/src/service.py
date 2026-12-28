@@ -152,6 +152,22 @@ class OrgProjectService:
             teams[team_id]["member_ids"].append(member_id)
             return True
 
+        if event_type == "member.removed":
+            member_id = fact.get("member_id")
+            if not self._is_id(member_id):
+                return self._skip(event_type, "missing member_id")
+            member = members.get(member_id)
+            if member is None:
+                return self._skip(event_type, "unknown member")
+            team_id = member["team_id"]
+            if member_id in teams[team_id]["member_ids"]:
+                teams[team_id]["member_ids"].remove(member_id)
+            for task_id in [t for t, task in tasks.items()
+                            if task["member_id"] == member_id]:
+                del tasks[task_id]
+            del members[member_id]
+            return True
+
         if event_type == "task.assigned":
             task_id = fact.get("task_id")
             member_id = fact.get("member_id")

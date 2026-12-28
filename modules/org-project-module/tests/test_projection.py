@@ -408,5 +408,57 @@ class TeamRenamedTest(unittest.TestCase):
         self.assertEqual(body["output"]["teams"][0]["name"], "New")
 
 
+class MemberRemovedTest(unittest.TestCase):
+    def _base(self):
+        return [
+            ev("2026-12-27T08:00:00.000Z", "team.registered",
+               team_id="team_x", name="Team X"),
+            ev("2026-12-27T08:01:00.000Z", "member.added",
+               member_id="mem_keep", team_id="team_x", name="Keep",
+               member_type="person", role="lead"),
+            ev("2026-12-27T08:02:00.000Z", "member.added",
+               member_id="mem_gone", team_id="team_x", name="Gone",
+               member_type="agent", role="worker"),
+            ev("2026-12-27T08:03:00.000Z", "task.assigned",
+               task_id="task_keep", member_id="mem_keep", title="Stays"),
+            ev("2026-12-27T08:04:00.000Z", "task.assigned",
+               task_id="task_gone", member_id="mem_gone", title="Goes"),
+        ]
+
+    def test_remove_drops_member_and_their_tasks(self):
+        facts = self._base() + [
+            ev("2026-12-27T09:00:00.000Z", "member.removed", member_id="mem_gone"),
+        ]
+        code, body, _ = call({"facts": facts, "today": TODAY})
+        self.assertEqual(code, 0, body)
+        team = body["output"]["teams"][0]
+        ids = [m["id"] for m in team["members"]]
+        self.assertEqual(ids, ["mem_keep"])
+        tasks = [t["id"] for m in team["members"] for t in m["tasks"]]
+        self.assertEqual(tasks, ["task_keep"])
+
+    def test_remove_unknown_member_is_skipped(self):
+        facts = self._base() + [
+            ev("2026-12-27T09:00:00.000Z", "member.removed",
+               member_id="mem_ghost"),
+        ]
+        code, body, _ = call({"facts": facts, "today": TODAY})
+        self.assertEqual(code, 0, body)
+        ids = [m["id"] for m in body["output"]["teams"][0]["members"]]
+        self.assertEqual(ids, ["mem_keep", "mem_gone"])
+
+    def test_removed_member_can_be_readded(self):
+        facts = self._base() + [
+            ev("2026-12-27T09:00:00.000Z", "member.removed", member_id="mem_gone"),
+            ev("2026-12-27T10:00:00.000Z", "member.added",
+               member_id="mem_gone", team_id="team_x", name="Back",
+               member_type="agent", role="worker"),
+        ]
+        code, body, _ = call({"facts": facts, "today": TODAY})
+        self.assertEqual(code, 0, body)
+        ids = [m["id"] for m in body["output"]["teams"][0]["members"]]
+        self.assertEqual(ids, ["mem_keep", "mem_gone"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -150,6 +150,21 @@ class ActivityFeedService:
             return self._item(index, base, f"{who} joined team {team_id}",
                               member_id=member_id, team_id=team_id)
 
+        if kind == "member.removed":
+            member_id = fact.get("member_id")
+            if not self._is_id(member_id):
+                return self._skip(kind, "missing member_id")
+            team_id = fact.get("team_id")
+            name = fact.get("name")
+            label = name if isinstance(name, str) and name else member_id
+            ids = {"member_id": member_id}
+            if self._is_id(team_id):
+                ids["team_id"] = team_id
+                message = f"{label} left team {team_id}"
+            else:
+                message = f"{label} removed"
+            return self._item(index, base, message, **ids)
+
         if kind == "task.assigned":
             task_id = fact.get("task_id")
             member_id = fact.get("member_id")
