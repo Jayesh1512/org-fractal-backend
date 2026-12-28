@@ -111,6 +111,15 @@ class MessageFormTest(unittest.TestCase):
             "message": "team Outbound registered", "team_id": "team_outbound",
         }])
 
+    def test_team_renamed(self):
+        items = render([ev("2026-12-27T08:00:00.000Z", "team.renamed",
+                           team_id="team_outbound", name="Outbound Team")])
+        self.assertEqual(items, [{
+            "ts": "2026-12-27T08:00:00.000Z", "kind": "team.renamed",
+            "message": "team team_outbound renamed to Outbound Team",
+            "team_id": "team_outbound",
+        }])
+
     def test_member_added(self):
         items = render([ev("2026-12-27T08:01:00.000Z", "member.added",
                            member_id="mem_ravi", team_id="team_outbound",

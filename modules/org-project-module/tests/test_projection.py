@@ -364,5 +364,49 @@ class LargeStreamTest(unittest.TestCase):
         self.assertEqual(tasks, 1663)
 
 
+class TeamRenamedTest(unittest.TestCase):
+    def test_rename_updates_name_and_latest_wins(self):
+        facts = [
+            ev("2026-12-27T08:00:00.000Z", "team.registered",
+               team_id="team_x", name="Old Name", tagline="Old tagline"),
+            ev("2026-12-27T09:00:00.000Z", "team.renamed",
+               team_id="team_x", name="New Name"),
+            ev("2026-12-27T10:00:00.000Z", "team.renamed",
+               team_id="team_x", name="Final Name", tagline="Final tagline"),
+        ]
+        code, body, _ = call({"facts": facts, "today": TODAY})
+        self.assertEqual(code, 0, body)
+        self.assertEqual(body["status"], "ok")
+        team = body["output"]["teams"][0]
+        self.assertEqual(team["id"], "team_x")
+        self.assertEqual(team["name"], "Final Name")
+        self.assertEqual(team["tagline"], "Final tagline")
+
+    def test_rename_before_registration_is_skipped(self):
+        facts = [
+            ev("2026-12-27T08:00:00.000Z", "team.renamed",
+               team_id="team_ghost", name="Nope"),
+            ev("2026-12-27T09:00:00.000Z", "team.registered",
+               team_id="team_ghost", name="Real Name"),
+        ]
+        code, body, _ = call({"facts": facts, "today": TODAY})
+        self.assertEqual(code, 0, body)
+        self.assertEqual(body["status"], "ok")
+        team = body["output"]["teams"][0]
+        self.assertEqual(team["name"], "Real Name")
+
+    def test_rename_does_not_duplicate_team(self):
+        facts = [
+            ev("2026-12-27T08:00:00.000Z", "team.registered",
+               team_id="team_x", name="Old"),
+            ev("2026-12-27T09:00:00.000Z", "team.renamed",
+               team_id="team_x", name="New"),
+        ]
+        code, body, _ = call({"facts": facts, "today": TODAY})
+        self.assertEqual(code, 0, body)
+        self.assertEqual(len(body["output"]["teams"]), 1)
+        self.assertEqual(body["output"]["teams"][0]["name"], "New")
+
+
 if __name__ == "__main__":
     unittest.main()

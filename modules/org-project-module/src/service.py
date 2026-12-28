@@ -118,6 +118,18 @@ class OrgProjectService:
             }
             return True
 
+        if event_type == "team.renamed":
+            team_id = fact.get("team_id")
+            if not self._is_id(team_id) or not isinstance(fact.get("name"), str):
+                return self._skip(event_type, "missing team_id or name")
+            if team_id not in teams:
+                return self._skip(event_type, "unknown team")
+            teams[team_id]["name"] = fact["name"]
+            tagline = fact.get("tagline")
+            if isinstance(tagline, str):
+                teams[team_id]["tagline"] = tagline
+            return True
+
         if event_type == "member.added":
             member_id = fact.get("member_id")
             team_id = fact.get("team_id")

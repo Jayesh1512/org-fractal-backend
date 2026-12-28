@@ -132,6 +132,15 @@ class ActivityFeedService:
             return self._item(index, base, f"team {label} registered",
                               team_id=team_id)
 
+        if kind == "team.renamed":
+            team_id = fact.get("team_id")
+            if not self._is_id(team_id):
+                return self._skip(kind, "missing team_id")
+            name = fact.get("name")
+            label = name if isinstance(name, str) and name else team_id
+            return self._item(index, base, f"team {team_id} renamed to {label}",
+                              team_id=team_id)
+
         if kind == "member.added":
             member_id = fact.get("member_id")
             team_id = fact.get("team_id")

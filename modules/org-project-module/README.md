@@ -35,6 +35,7 @@ The fold knows these event types. Field names follow the events that
 | Event | Fields | Effect |
 |---|---|---|
 | `team.registered` | `team_id`, `name`, `tagline?` | Creates the team. |
+| `team.renamed` | `team_id`, `name`, `tagline?` | Renames an existing team; latest wins. |
 | `member.added` | `member_id`, `team_id`, `name`, `member_type` (`person` \| `agent`), `role` | Adds a member to a known team. |
 | `credential.issued` | `credential_id`, `member_id`, `token_hash`, `parent_credential_id` | Tolerated no-op. Credential state is real ledger data but not part of the map. |
 | `task.assigned` | `task_id`, `member_id`, `title`, `priority?`, `due?` | Creates a task for a known member, status `todo`, progress 0. Absent `priority` defaults to `medium`. |
