@@ -158,7 +158,10 @@ class MockSeedTest(unittest.TestCase):
         for team in DEMO_TEAMS:
             for member in team["members"]:
                 for position, task in enumerate(member["tasks"], start=1):
-                    task_id = (f"task-{member['name'].lower()}-{position}")
+                    task_id = (
+                        f"task-{member['name'].lower().replace(' ', '-')}"
+                        f"-{position}"
+                    )
                     self.assertEqual(folded[task_id]["status"], task["status"],
                                      task_id)
                     self.assertEqual(folded[task_id]["progress"],
@@ -207,7 +210,7 @@ class MockSeedTest(unittest.TestCase):
         teams = [e for e in events if e.get("type") == "team.registered"]
         self.assertEqual(len(teams), DATASET_TEAMS)  # Ravi not duplicated
         self.assertEqual([e["team_id"] for e in teams],
-                         ["team-ravi", "team-jc", "team-js"])
+                         ["team-ravi", "team-inbound", "team-outbound-team"])
         members = [e for e in events if e.get("type") == "member.added"]
         self.assertEqual(len(members), DATASET_MEMBERS)
         self.assertEqual(events[-1]["type"], "seed.marker")
@@ -308,7 +311,7 @@ class MockSeedTest(unittest.TestCase):
                     self.assertEqual(task["priority"], demo_task["priority"])
                     self.assertEqual(task["due"], demo_task["due"])
                     self.assertEqual(task["id"],
-                                     f"task-{demo_member['name'].lower()}-{position}")
+                                     f"task-{demo_member['name'].lower().replace(' ', '-')}-{position}")
 
         # Lead roles survive the fold: each demo team's "Team lead" is first.
         for team in org["teams"]:

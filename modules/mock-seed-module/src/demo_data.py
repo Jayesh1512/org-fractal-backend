@@ -7,7 +7,7 @@ these literals.
 
 What was mapped, and how:
 
-- mockData builds 3 teams (Ravi, JC, JS) with people and agents as members,
+- mockData builds 3 teams (Ravi, Inbound, Outbound Team) with people and agents as members,
   and deterministic per-member task lists. This file holds the same teams,
   members and tasks with the same titles, priorities, statuses, progress
   values and due hints, in the same order.
@@ -191,11 +191,11 @@ DEMO_TEAMS = [
         ],
     },
     {
-        "name": "JC",
+        "name": "Inbound",
         "tagline": "Data and enrichment",
         "members": [
             {
-                "name": "JC",
+                "name": "Jordan Cole",
                 "type": "person",
                 "tasks": [
                     {
@@ -337,11 +337,11 @@ DEMO_TEAMS = [
         ],
     },
     {
-        "name": "JS",
+        "name": "Outbound Team",
         "tagline": "Infrastructure",
         "members": [
             {
-                "name": "JS",
+                "name": "Sam Whitaker",
                 "type": "person",
                 "tasks": [
                     {

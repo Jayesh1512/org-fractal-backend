@@ -17,7 +17,7 @@ Trust model (docs/ARCHITECTURE.md, "Trust: bootstrap and the token chain"):
 What seed writes, in one batch (docs/ARCHITECTURE.md lists mock-seed as the
 one-time loader of the demo org from src/data/mockData.ts):
 
-  team.registered  x3  (Ravi, JC, JS)
+  team.registered  x3  (Ravi, Inbound, Outbound Team)
   member.added     x13 (people and agents, roles mapped to the ledger's)
   task.assigned    x53 (mockData titles, priorities, due hints)
   task.status_changed / task.progress_changed, to bring every task to its
